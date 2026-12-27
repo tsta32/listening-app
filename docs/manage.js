@@ -6,7 +6,14 @@ const statusMsg = (s) => ($('status').textContent = s)
 const allLines = () => [...demos, ...state.packs].flatMap((p) => p.lines)
 const countClips = () =>
   state.packs.flatMap((p) => p.lines).filter((x) => x.ready).length
+const opt = document.createElement('label')
+opt.innerHTML =
+  '<input type="checkbox" id="continueApprox"> 단어 시점이 없어도 추정 위치로 일괄 생성 계속'
+opt.style.cssText =
+  'display:block;margin-top:14px;font-size:13px;line-height:1.6'
+$('batch').parentElement.after(opt)
 function updateManage() {
+  $('continueApprox').disabled = busy
   const n = countClips(),
     todo = queue()
   $('stats').textContent =
@@ -39,34 +46,150 @@ click('last', () => {
   go(0)
   loadPack(p.id)
 })
-const cleanWord = (s) => norm(s).replace(/[^a-z0-9]/g, '')
+// Word events can split contractions, include style tags, or normalize text.
+const cleanWord = (s) => norm(String(s ?? '')).replace(/[^a-z0-9]/g, '')
 function align(line, events, len) {
-  const eventsOnly = events.filter((e) => cleanWord(e.text))
-  const t = [],
-    ends = []
-  let i = 0
-  for (const w of tokens(line)) {
-    const start = eventsOnly[i]?.s
-    let text = ''
-    while (i < eventsOnly.length && text.length < cleanWord(w).length)
-      text += cleanWord(eventsOnly[i++].text)
-    if (
-      !text ||
-      text !== cleanWord(w) ||
-      !Number.isFinite(start) ||
-      start < 0 ||
-      start >= len ||
-      start <= t.at(-1)
-    )
-      return {}
-    t.push(start)
-    let last = eventsOnly[i - 1],
-      next = eventsOnly[i]?.s || len
-    ends.push(Math.min(len, next, last.d > 0 ? last.s + last.d : next))
+  const words = tokens(line).map(cleanWord)
+  const parts = events
+    .map((e) => ({ ...e, word: cleanWord(e.text) }))
+    .filter((e) => e.word && Number.isFinite(e.s) && e.s >= 0 && e.s < len)
+    .sort((a, b) => a.s - b.s)
+  if (parts[0]?.word === cleanWord(line.tone) && words[0] !== parts[0].word)
+    parts.shift()
+  const anchors = []
+  let i = 0,
+    j = 0
+  function match(a, b) {
+    const w = words[a]
+    if (!w) return 0
+    let joined = ''
+    for (let k = b; k < parts.length && k < b + 6; k++) {
+      joined += parts[k].word
+      if (
+        joined === w ||
+        (w.endsWith('ve') && joined === w.slice(0, -2) + 'have') ||
+        (w.endsWith('nt') && joined === w.slice(0, -2) + 'not') ||
+        (w.endsWith('d') &&
+          [w.slice(0, -1) + 'had', w.slice(0, -1) + 'would'].includes(joined))
+      )
+        return k - b + 1
+      if (joined.length > w.length + 4) break
+    }
+    return 0
   }
-  return i === eventsOnly.length && ends.every((e, j) => e > t[j])
-    ? { t, ends }
-    : {}
+  while (i < words.length && j < parts.length) {
+    let count = match(i, j)
+    if (!count) {
+      // Resynchronize at the closest matching word, never shift every later timestamp.
+      let found = false
+      outer: for (let skip = 1; skip <= 8; skip++)
+        for (let a = 0; a <= skip; a++) {
+          const b = skip - a
+          if (match(i + a, j + b)) {
+            i += a
+            j += b
+            found = true
+            break outer
+          }
+        }
+      if (!found) break
+      continue
+    }
+    const start = parts[j].s,
+      last = parts[j + count - 1]
+    if (start > (anchors.at(-1)?.s ?? -1) + 0.002)
+      anchors.push({
+        i,
+        s: start,
+        end: last.d > 0 ? last.s + last.d : undefined,
+      })
+    i++
+    j += count
+  }
+  if (anchors.length !== words.length) return { anchors }
+  const t = anchors.map((x) => x.s),
+    ends = anchors.map((x, k) => Math.min(t[k + 1] ?? len, x.end ?? len))
+  return ends.every((n, k) => n > t[k]) ? { t, ends } : { anchors }
+}
+// Local estimates are computed in memory. They never replace source audio or measured timings.
+function estimate(line, clip) {
+  const words = tokens(line),
+    pcm = clip.pcm,
+    len = pcm.length / hz
+  if (len < words.length * 0.022) return {}
+  const envelope = []
+  let peak = 0
+  for (let i = 0; i < pcm.length; i += 240) {
+    let e = 0
+    for (let k = i; k < Math.min(i + 240, pcm.length); k += 3) e += pcm[k] ** 2
+    envelope.push(Math.sqrt(e))
+    peak = Math.max(peak, envelope.at(-1))
+  }
+  if (!peak) return {}
+  let first = Math.max(0, envelope.findIndex((x) => x > peak * 0.04) - 4) * 0.01
+  let end = Math.min(
+    len,
+    (envelope.findLastIndex((x) => x > peak * 0.04) + 7) * 0.01,
+  )
+  if (end - first < words.length * 0.04) {
+    first = 0
+    end = len
+  }
+  const weights = words.map(
+    (w) => 0.5 + Math.sqrt(w.length) + (/[.,!?]$/.test(w) ? 0.75 : 0),
+  )
+  const t = Array(words.length).fill(null)
+  let prev = -1,
+    at = -1
+  for (const p of clip.anchors || []) {
+    if (
+      !Number.isInteger(p.i) ||
+      p.i <= prev ||
+      p.i >= words.length ||
+      !Number.isFinite(p.s) ||
+      p.s < 0.02 * p.i ||
+      p.s > len - 0.02 * (words.length - p.i) ||
+      p.s - at < 0.02 * (p.i - prev)
+    )
+      continue
+    t[p.i] = p.s
+    prev = p.i
+    at = p.s
+  }
+  if (t[0] === null)
+    t[0] = Math.min(first, (t.find((n) => n !== null) ?? len) * 0.45)
+  if (end <= at + (words.length - prev) * 0.04) end = len
+  t.push(end)
+  for (let a = 0; a < words.length; ) {
+    let b = a + 1
+    while (t[b] === null) b++
+    const sum = weights.slice(a, b).reduce((s, v) => s + v, 0)
+    let c = 0
+    for (let k = a + 1; k < b; k++) {
+      c += weights[k - 1]
+      const target = t[a] + ((t[b] - t[a]) * c) / sum
+      const radius = Math.min(
+        0.1,
+        (0.32 * (t[b] - t[a]) * Math.min(weights[k], weights[k - 1])) / sum,
+      )
+      let best = Infinity
+      t[k] = target
+      for (
+        let f = Math.ceil((target - radius) * 100);
+        f <= (target + radius) * 100;
+        f++
+      ) {
+        const score =
+          envelope[f] / peak + (0.18 * Math.abs(f * 0.01 - target)) / radius
+        if (score < best) {
+          best = score
+          t[k] = f * 0.01
+        }
+      }
+    }
+    a = b
+  }
+  return { ends: t.slice(1), t: t.slice(0, -1), approx: true }
 }
 function normalize(pcm) {
   let peak = 0,
@@ -147,7 +270,12 @@ async function azure(line, key, voice) {
     )
       throw Error('Azure 합성 실패 · 음성과 East US 사용 권한을 확인하세요.')
     const pcm = normalize(new Int16Array(r.audioData))
-    return { pcm, voice, ...align(line, events, pcm.length / hz) }
+    return {
+      pcm,
+      voice,
+      eventCount: events.length,
+      ...align(line, events, pcm.length / hz),
+    }
   } finally {
     clearTimeout(timer)
     syn.close()
@@ -171,6 +299,8 @@ async function generate(batch) {
     voice = $('voice').value
   if (!/^[a-z0-9._-]{16,256}$/i.test(key))
     return statusMsg('East US 키를 입력하세요.')
+  const allowApprox = batch && $('continueApprox').checked
+  let estimated = 0
   const work = batch ? queue() : queue().slice(0, 1)
   if (
     !work.length ||
@@ -178,7 +308,8 @@ async function generate(batch) {
       voice +
         ' Omni로 ' +
         work.length +
-        '문장을 생성할까요? Azure 사용료가 발생해요.',
+        '문장을 생성할까요? Azure 사용료가 발생해요.' +
+        (allowApprox ? ' 단어 위치가 추정값이어도 계속 생성합니다.' : ''),
     )
   )
     return
@@ -193,19 +324,34 @@ async function generate(batch) {
       const clip = await azure(x, key, voice)
       await storeClip(x, clip)
       updateManage()
-      if (!clip.t) {
+      if (!clip.t) estimated++
+      if (!clip.t && !allowApprox) {
         statusMsg(
-          '음원은 저장했지만 단어 시점이 일치하지 않아 일괄 생성을 멈췄어요. A–B를 이용하세요.',
+          '음원 저장 완료 · ' +
+            (clip.eventCount
+              ? '단어 시점 ' +
+                (clip.anchors?.length || 0) +
+                '/' +
+                tokens(x).length +
+                '개 일치'
+              : 'Azure 단어 시점 미수신') +
+            ' · 나머지는 추정 위치예요. 추가 과금을 막기 위해 다음 요청은 보류했어요.',
         )
         return
       }
       statusMsg(
-        i + 1 + '문장 저장 · 마지막 문장 ' + clip.t.length + '단어 연결 완료',
+        i +
+          1 +
+          '문장 저장 · ' +
+          (estimated
+            ? '추정 위치 ' + estimated + '문장'
+            : '마지막 문장 ' + clip.t.length + '단어 연결 완료'),
       )
     }
   } catch (e) {
     statusMsg(e.message + ' 자동 재시도하지 않아요.')
   } finally {
+    $('continueApprox').checked = false
     $('key').value = ''
     busy = false
     updateManage()
@@ -473,7 +619,22 @@ async function restore(file) {
           )
         known.set(l.id, [p.id, l, len])
         if (!(await io(l.id)))
-          clips.push([l.id, { pcm, t: v.t, ends: v.ends, voice: v.voice }])
+          clips.push([
+            l.id,
+            {
+              pcm,
+              t: v.t,
+              ends: v.ends,
+              voice: v.voice,
+              anchors: Array.isArray(v.anchors)
+                ? v.anchors
+                    .filter(
+                      (a) => a && Number.isInteger(a.i) && Number.isFinite(a.s),
+                    )
+                    .slice(0, 600)
+                : [],
+            },
+          ])
         else {
           let old = allLines().find((x) => x.id === l.id)
           check(old?.ready && old.en === l.en)
@@ -558,7 +719,7 @@ if ('serviceWorker' in navigator)
   navigator.serviceWorker
     .register('./sw.js')
     .then(() => navigator.serviceWorker.ready)
-    .then(() => ($('offline').textContent = '오프라인 준비 완료'))
+    .then(() => ($('offline').textContent = '오프라인 준비 완료 · v1.1'))
     .catch(
       () =>
         ($('offline').textContent =

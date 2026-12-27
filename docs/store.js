@@ -94,6 +94,7 @@ async function materialize(pack) {
     if (!x.ready) break
     const c = await clipFor(x)
     if (!c?.pcm.length) throw Error('저장 음원을 찾을 수 없어요.')
+    if (!c.t) Object.assign(c, estimate(x, c))
     if (parts.length) count += hz * 0.28
     const s = count / hz
     parts.push([count, c.pcm])

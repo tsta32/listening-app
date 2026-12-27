@@ -339,8 +339,8 @@ new ResizeObserver(() => {
 function tuple() {
   const r = activeRange()
   if (!r) return null
-  const start = indexAt(r, range.a),
-    end = indexAt(r, range.b - 0.001)
+  const start = range.lo ?? indexAt(r, range.a),
+    end = range.hi ?? indexAt(r, range.b - 0.001)
   return {
     pid: pack.id,
     lid: r.id,
@@ -412,8 +412,14 @@ function renderLines() {
       : rows.some((x) => !x.times)
         ? '단어 시점이 없는 문장은 파형의 A–B로 지정하세요.'
         : rows.some((x) => x.approx)
-          ? '기본 음원의 단어 위치는 추정값이에요.'
+          ? '단어 위치는 추정값이에요. 구간 선택 후 파형 A·B를 조절하세요.'
           : ''
+  if (!fold && rows.some((x) => x.approx) && !pack.id.startsWith('sample')) {
+    $('category').textContent = '저장 음원 · 단어 위치 추정'
+    if (selecting)
+      $('hint').textContent =
+        '추정 구간 · 단어 선택 후 A·B로 시작과 끝을 맞추세요.'
+  }
   paint()
 }
 function mark(z) {
@@ -485,7 +491,13 @@ $('lines').onclick = (e) => {
     lo = Math.min(k, j),
     hi = Math.max(k, j)
   anchor = second ? null : { i, j }
-  range = { i, a: r.times[lo], b: r.ends?.[hi] || r.times[hi + 1] || r.e }
+  range = {
+    i,
+    lo,
+    hi,
+    a: r.times[lo],
+    b: r.ends?.[hi] || r.times[hi + 1] || r.e,
+  }
   seek(range.a)
   renderLines()
 }
