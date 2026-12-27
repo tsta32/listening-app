@@ -1,0 +1,570 @@
+'use strict'
+let busy = false,
+  cancel = false
+const day = () => new Date().toLocaleDateString('sv-SE')
+const statusMsg = (s) => ($('status').textContent = s)
+const allLines = () => [...demos, ...state.packs].flatMap((p) => p.lines)
+const countClips = () =>
+  state.packs.flatMap((p) => p.lines).filter((x) => x.ready).length
+function updateManage() {
+  const n = countClips(),
+    todo = queue()
+  $('stats').textContent =
+    '기본 10문장 · 내 음원 ' +
+    n +
+    '개 · 약점 ' +
+    state.marks.filter((x) => !x.full).length +
+    '개 · 백업 추출 후 추가 ' +
+    Math.max(0, n - (state.exported || 0)) +
+    '개'
+  $('pending').textContent = todo.length
+    ? '대기 ' +
+      todo.length +
+      '문장 · 약 ' +
+      todo.reduce((s, x) => s + x.en.length + x.tone.length + 3, 0) +
+      '자\n다음 문장　' +
+      todo[0].en
+    : '모두 저장했어요.'
+  $('pending').style.whiteSpace = 'pre-line'
+  $('one').disabled = $('batch').disabled = busy || !todo.length
+  for (const id of ['key', 'voice', 'add', 'backup', 'restore'])
+    $(id).disabled = busy
+  $('last').disabled = !n
+  $('stop').hidden = !busy
+}
+click('last', () => {
+  const p =
+    library().find((p) => p.lines.some((l) => l.id === state.latest)) ||
+    library().at(-1)
+  go(0)
+  loadPack(p.id)
+})
+const cleanWord = (s) => norm(s).replace(/[^a-z0-9]/g, '')
+function align(line, events, len) {
+  const eventsOnly = events.filter((e) => cleanWord(e.text))
+  const t = [],
+    ends = []
+  let i = 0
+  for (const w of tokens(line)) {
+    const start = eventsOnly[i]?.s
+    let text = ''
+    while (i < eventsOnly.length && text.length < cleanWord(w).length)
+      text += cleanWord(eventsOnly[i++].text)
+    if (
+      !text ||
+      text !== cleanWord(w) ||
+      !Number.isFinite(start) ||
+      start < 0 ||
+      start >= len ||
+      start <= t.at(-1)
+    )
+      return {}
+    t.push(start)
+    let last = eventsOnly[i - 1],
+      next = eventsOnly[i]?.s || len
+    ends.push(Math.min(len, next, last.d > 0 ? last.s + last.d : next))
+  }
+  return i === eventsOnly.length && ends.every((e, j) => e > t[j])
+    ? { t, ends }
+    : {}
+}
+function normalize(pcm) {
+  let peak = 0,
+    sum = 0
+  for (const x of pcm) {
+    peak = Math.max(peak, Math.abs(x))
+    sum += x * x
+  }
+  if (peak < 100 || pcm.length > hz * 120)
+    throw Error('음원 길이 또는 음량을 확인해 주세요.')
+  let gain = Math.min(28500 / peak, 2250 / Math.sqrt(sum / pcm.length), 12)
+  for (let i = 0; i < pcm.length; i++) pcm[i] = Math.round(pcm[i] * gain)
+  return pcm
+}
+async function azure(line, key, voice) {
+  if (!window.SpeechSDK)
+    await new Promise((ok, no) => {
+      let s = document.createElement('script')
+      s.src = 'speech.js'
+      s.onload = ok
+      s.onerror = () => no(Error('Speech SDK 로드 실패'))
+      document.head.append(s)
+    })
+  const response = await fetch(
+    'https://eastus.api.cognitive.microsoft.com/sts/v1.0/issueToken',
+    {
+      method: 'POST',
+      redirect: 'error',
+      cache: 'no-store',
+      credentials: 'omit',
+      headers: { 'Ocp-Apim-Subscription-Key': key },
+      signal: AbortSignal.timeout(20000),
+    },
+  )
+  if (!response.ok)
+    throw Error(
+      'Azure 인증 HTTP ' +
+        response.status +
+        ' · East US 키와 리소스를 확인하세요.',
+    )
+  const sdk = window.SpeechSDK,
+    cfg = sdk.SpeechConfig.fromAuthorizationToken(
+      await response.text(),
+      'eastus',
+    )
+  cfg.speechSynthesisOutputFormat =
+    sdk.SpeechSynthesisOutputFormat.Raw24Khz16BitMonoPcm
+  cfg.setProperty(
+    sdk.PropertyId.SpeechServiceResponse_RequestWordBoundary,
+    'true',
+  )
+  const syn = new sdk.SpeechSynthesizer(cfg, null),
+    events = []
+  syn.wordBoundary = (_, e) =>
+    events.push({ text: e.text, s: e.audioOffset / 1e7, d: e.duration / 1e7 })
+  const ssml =
+    '<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" xml:lang="en-US"><voice name="en-US-' +
+    voice +
+    ':DragonHDOmniLatestNeural">[' +
+    line.tone +
+    '] ' +
+    esc(line.en) +
+    '</voice></speak>'
+  let timer
+  try {
+    const r = await new Promise((ok, no) => {
+      timer = setTimeout(
+        () => no(Error('합성 시간 초과 · 과금 내역 확인 후 재시도하세요.')),
+        60000,
+      )
+      syn.speakSsmlAsync(ssml, ok, () =>
+        no(Error('합성 연결 실패 · 네트워크를 확인하세요.')),
+      )
+    })
+    if (
+      r.reason !== sdk.ResultReason.SynthesizingAudioCompleted ||
+      !r.audioData?.byteLength
+    )
+      throw Error('Azure 합성 실패 · 음성과 East US 사용 권한을 확인하세요.')
+    const pcm = normalize(new Int16Array(r.audioData))
+    return { pcm, voice, ...align(line, events, pcm.length / hz) }
+  } finally {
+    clearTimeout(timer)
+    syn.close()
+  }
+}
+async function storeClip(line, clip) {
+  let old = state.latest
+  line.ready = true
+  state.latest = line.id
+  try {
+    await save([[line.id, clip]])
+  } catch (e) {
+    line.ready = false
+    state.latest = old
+    throw e
+  }
+}
+async function generate(batch) {
+  if (busy) return
+  const key = $('key').value.trim(),
+    voice = $('voice').value
+  if (!/^[a-z0-9._-]{16,256}$/i.test(key))
+    return statusMsg('East US 키를 입력하세요.')
+  const work = batch ? queue() : queue().slice(0, 1)
+  if (
+    !work.length ||
+    !confirm(
+      voice +
+        ' Omni로 ' +
+        work.length +
+        '문장을 생성할까요? Azure 사용료가 발생해요.',
+    )
+  )
+    return
+  busy = true
+  cancel = false
+  updateManage()
+  try {
+    for (const [i, x] of work.entries()) {
+      if (cancel) break
+      statusMsg(i + 1 + ' / ' + work.length + ' 합성 중 · 화면을 켜 두세요.')
+      if (await io(x.id)) throw Error('기존 저장본 발견 · 새로고침해 주세요.')
+      const clip = await azure(x, key, voice)
+      await storeClip(x, clip)
+      updateManage()
+      if (!clip.t) {
+        statusMsg(
+          '음원은 저장했지만 단어 시점이 일치하지 않아 일괄 생성을 멈췄어요. A–B를 이용하세요.',
+        )
+        return
+      }
+      statusMsg(
+        i + 1 + '문장 저장 · 마지막 문장 ' + clip.t.length + '단어 연결 완료',
+      )
+    }
+  } catch (e) {
+    statusMsg(e.message + ' 자동 재시도하지 않아요.')
+  } finally {
+    $('key').value = ''
+    busy = false
+    updateManage()
+  }
+}
+for (const id of ['one', 'batch'])
+  click(id, async () => {
+    try {
+      if (navigator.locks)
+        await navigator.locks.request(
+          'loop-generate',
+          { ifAvailable: true },
+          (l) =>
+            l
+              ? generate(id === 'batch')
+              : statusMsg('다른 탭에서 생성 중입니다.'),
+        )
+      else await generate(id === 'batch')
+    } catch {
+      statusMsg('생성 요청을 시작하지 못했어요.')
+    }
+  })
+click('stop', () => {
+  cancel = true
+  statusMsg('현재 요청이 끝나면 멈춰요.')
+})
+function output() {
+  return [
+    '기존 목록에서 약점과 자주 놓친 표현을 분석해 새 고난도 업무·일상 영어를 10문장 작성해. 기존 문장을 반복하지 말고 자연스러운 축약을 써. 2~3문장씩 한 문제로 묶어. 아래 구조의 JSON 배열만 반환해. 한 줄에 영어 한 문장, 한국어 해석, Azure용 영어 감정 태그 한 단어(소문자)를 넣어. 영어 원문에는 태그를 넣지 마.',
+    '[{"title":"제목","lines":[{"en":"Sentence.","ko":"해석","tone":"skeptical"}]}]',
+    '기존 영어 원문',
+    ...allLines().map((l) => l.en),
+    '약점 · 오답 횟수',
+    ...state.marks.map(
+      (m) =>
+        source(m).en +
+        ' | ' +
+        excerpt(m) +
+        ' | ' +
+        (state.stats[m.id]?.wrong || 0),
+    ),
+  ].join('\n')
+}
+function download(name, blob) {
+  const a = document.createElement('a')
+  a.href = URL.createObjectURL(blob)
+  a.download = name
+  document.body.append(a)
+  a.click()
+  a.remove()
+  setTimeout(() => URL.revokeObjectURL(a.href), 60000)
+}
+click('copy', async () => {
+  try {
+    await navigator.clipboard.writeText(output())
+    toast('ChatGPT에 붙여넣으세요.')
+  } catch {
+    toast('복사 실패 · TXT 내보내기를 눌러주세요.')
+  }
+})
+click('txt', () =>
+  download(
+    'Loop-' + day() + '.txt',
+    new Blob([output()], { type: 'text/plain;charset=utf-8' }),
+  ),
+)
+function check(ok) {
+  if (!ok) throw Error('형식이나 데이터 범위를 확인하세요.')
+}
+function validLine(l) {
+  check(
+    typeof l.en === 'string' &&
+      !!norm(l.en) &&
+      l.en.length <= 600 &&
+      typeof l.ko === 'string' &&
+      l.ko.length <= 1000 &&
+      /^[a-z_]{1,28}$/.test(l.tone),
+  )
+}
+click('add', async () => {
+  try {
+    const data = JSON.parse(
+      $('paste')
+        .value.trim()
+        .replace(/^```(?:json)?\s*|\s*```$/g, ''),
+    )
+    check(Array.isArray(data) && data.length <= 100)
+    const seen = new Set(allLines().map((l) => norm(l.en))),
+      newPacks = []
+    for (const p of data) {
+      check(
+        typeof p.title === 'string' &&
+          p.title.trim() &&
+          p.title.length < 100 &&
+          Array.isArray(p.lines) &&
+          p.lines.length <= 12,
+      )
+      const lines = []
+      for (const x of p.lines) {
+        const l = {
+          id: uid(),
+          en: x.en.trim().replace(/\s+/g, ' '),
+          ko: x.ko.trim(),
+          tone: x.tone || 'serious',
+        }
+        validLine(l)
+        if (seen.has(norm(l.en))) continue
+        seen.add(norm(l.en))
+        lines.push(l)
+      }
+      if (lines.length) newPacks.push({ id: uid(), title: p.title, lines })
+    }
+    if (!newPacks.length) return toast('추가할 새 문장이 없어요.')
+    state.packs.push(...newPacks)
+    try {
+      await save()
+    } catch {
+      state.packs.splice(-newPacks.length)
+      return
+    }
+    $('paste').value = ''
+    updateManage()
+    toast(newPacks.length + '문제 추가 · 관리에서 생성하세요.')
+  } catch {
+    toast('입력 형식 오류 · ChatGPT용 복사의 JSON 예시를 확인하세요.')
+  }
+})
+click('backup', async () => {
+  try {
+    const snapshot = structuredClone(state),
+      files = { 'loop.json': fflate.strToU8(JSON.stringify(snapshot)) }
+    for (const x of snapshot.packs
+      .flatMap((p) => p.lines)
+      .filter((l) => l.ready)) {
+      const { pcm, ...info } = await io(x.id)
+      files[x.id + '.pcm'] = new Uint8Array(pcm.buffer)
+      files[x.id + '.json'] = fflate.strToU8(JSON.stringify(info))
+    }
+    download(
+      'Loop-' + day() + '.zip',
+      new Blob([fflate.zipSync(files, { level: 0 })], {
+        type: 'application/zip',
+      }),
+    )
+    state.exported = countClips()
+    await save()
+    updateManage()
+    toast('파일 앱에서 ZIP 저장을 확인하세요.')
+  } catch {
+    toast('백업 실패 · 저장 공간을 확인하세요.')
+  }
+})
+click('restore', () => $('file').click())
+function oldPcm(u) {
+  const view = new DataView(u.buffer, u.byteOffset, u.length)
+  check(
+    fflate.strFromU8(u.slice(0, 4)) === 'RIFF' &&
+      fflate.strFromU8(u.slice(36, 40)) === 'data' &&
+      view.getUint32(24, true) === hz &&
+      view.getUint16(22, true) === 1 &&
+      view.getUint16(34, true) === 16,
+  )
+  return new Int16Array(u.slice(44).buffer)
+}
+async function restore(file) {
+  check(file.size <= 250e6)
+  const bytes = new Uint8Array(await file.arrayBuffer())
+  let total = 0
+  const files = /\.wav$/i.test(file.name)
+    ? { 'audio.wav': bytes }
+    : fflate.unzipSync(bytes, {
+        filter: (f) => {
+          total += f.originalSize
+          check(total <= 250e6 && f.compression === 0)
+          return true
+        },
+      })
+  const read = (k) => JSON.parse(fflate.strFromU8(files[k]))
+  if (!files['loop.json']) {
+    const pcm = oldPcm(files['audio.wav']),
+      cards = files['pack.json']
+        ? read('pack.json').cards
+        : [{ en: ten[0].lines[0].en, start: 0, end: pcm.length / hz }]
+    check(
+      cards.length > 0 &&
+        cards.length <= 10 &&
+        cards.every(
+          (c, i) =>
+            norm(c.en) === norm(ten[i].lines[0].en) &&
+            Number.isFinite(c.start) &&
+            c.start >= 0 &&
+            c.end > c.start &&
+            c.end <= pcm.length / hz + 0.001,
+        ),
+    )
+    if (
+      !confirm(
+        '기존 Loop ' +
+          cards.length +
+          '문장 음원이 맞나요? 첫 문장은 출하 직전입니다. 기존 저장본은 유지합니다.',
+      )
+    )
+      return
+    for (const [i, c] of cards.entries()) {
+      const x = state.packs.find((p) => p.id === 'ava' + i)?.lines[0]
+      check(x)
+      if (!x.ready)
+        await storeClip(x, {
+          pcm: pcm.slice(Math.round(c.start * hz), Math.round(c.end * hz)),
+        })
+    }
+  } else {
+    const data = read('loop.json'),
+      ids = new Set(),
+      clips = [],
+      known = new Map(),
+      safe = (id) =>
+        typeof id === 'string' && /^(hd[0-9]|ava[0-9]|[0-9a-f-]{36})$/.test(id)
+    check(
+      data.version === 1 &&
+        Array.isArray(data.packs) &&
+        Array.isArray(data.marks) &&
+        Array.isArray(data.stars) &&
+        data.stats &&
+        typeof data.stats === 'object',
+    )
+    for (const p of demos)
+      for (const l of p.lines) known.set(l.id, [p.id, l, 3.95])
+    for (const p of data.packs) {
+      check(
+        safe(p.id) &&
+          !ids.has(p.id) &&
+          typeof p.title === 'string' &&
+          p.lines.length >= 1 &&
+          p.lines.length <= 12,
+      )
+      ids.add(p.id)
+      let pending = false
+      for (const l of p.lines) {
+        validLine(l)
+        check(safe(l.id) && !ids.has(l.id))
+        ids.add(l.id)
+        if (!l.ready) {
+          pending = true
+          continue
+        }
+        check(!pending)
+        const pcm = new Int16Array(files[l.id + '.pcm']?.buffer),
+          v = read(l.id + '.json'),
+          len = pcm.length / hz
+        check(len > 0 && len <= 120)
+        if (v.t)
+          check(
+            v.t.length === tokens(l).length &&
+              v.t.every(
+                (n, i) =>
+                  Number.isFinite(n) &&
+                  n >= 0 &&
+                  n < len &&
+                  (!i || n > v.t[i - 1]) &&
+                  v.ends[i] > n &&
+                  Number.isFinite(v.ends[i]) &&
+                  v.ends[i] <= len,
+              ),
+          )
+        known.set(l.id, [p.id, l, len])
+        if (!(await io(l.id)))
+          clips.push([l.id, { pcm, t: v.t, ends: v.ends, voice: v.voice }])
+        else {
+          let old = allLines().find((x) => x.id === l.id)
+          check(old?.ready && old.en === l.en)
+          const prev = await io(l.id)
+          check(
+            prev.pcm.length === pcm.length &&
+              pcm.every((n, i) => prev.pcm[i] === n),
+          )
+        }
+      }
+    }
+    for (const m of data.marks) {
+      const [pid, line, len] = known.get(m.lid) || []
+      check(
+        safe(m.id) &&
+          pid === m.pid &&
+          Number.isFinite(m.a) &&
+          Number.isFinite(m.b) &&
+          m.a >= 0 &&
+          m.b > m.a &&
+          m.b <= len + 0.001 &&
+          Number.isInteger(m.start) &&
+          Number.isInteger(m.end) &&
+          m.start >= -1 &&
+          m.start <= m.end &&
+          m.end < tokens(line).length,
+      )
+    }
+    for (const m of data.marks)
+      check(
+        typeof m.pid === 'string' &&
+          typeof m.lid === 'string' &&
+          known.has(m.lid),
+      )
+    for (const v of Object.values(data.stats))
+      check(Number.isSafeInteger(v.wrong) && Number.isSafeInteger(v.total))
+    if (
+      !confirm('백업의 새 문장과 복습 기록을 합칠까요? 현재 기록은 유지합니다.')
+    )
+      return
+    const next = structuredClone(state)
+    for (const p of data.packs) {
+      const old = next.packs.find((x) => x.id === p.id)
+      if (!old) {
+        check(p.lines.every((l) => !allLines().some((x) => x.id === l.id)))
+        next.packs.push(p)
+      } else {
+        check(old.lines.length === p.lines.length)
+        p.lines.forEach((l, i) => {
+          check(old.lines[i].id === l.id && old.lines[i].en === l.en)
+          if (l.ready) old.lines[i].ready = true
+        })
+      }
+    }
+    for (const m of data.marks)
+      if (!next.marks.some((x) => x.id === m.id)) next.marks.push(m)
+    next.stats = { ...data.stats, ...next.stats }
+    next.stars = [...new Set(next.stars.concat(data.stars))]
+    if (data.latest) next.latest = data.latest
+    await io('state', next, clips)
+    state = next
+  }
+  updateManage()
+  toast('가져오기 완료')
+}
+$('file').onchange = async (e) => {
+  const f = e.target.files[0]
+  if (!f) return
+  busy = true
+  updateManage()
+  try {
+    await restore(f)
+  } catch {
+    toast('복원 중단 · Loop ZIP 또는 기존 WAV의 형식과 중복 음원을 확인하세요.')
+  } finally {
+    busy = false
+    updateManage()
+    e.target.value = ''
+  }
+}
+if ('serviceWorker' in navigator)
+  navigator.serviceWorker
+    .register('./sw.js')
+    .then(() => navigator.serviceWorker.ready)
+    .then(() => ($('offline').textContent = '오프라인 준비 완료'))
+    .catch(
+      () =>
+        ($('offline').textContent =
+          '오프라인 준비 실패 · 온라인에서 다시 여세요.'),
+    )
+init().catch((e) => {
+  console.error(e)
+  $('title').textContent = '불러오기 실패 · 저장 공간 확인'
+})

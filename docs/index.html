@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width,initial-scale=1,viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#091423" />
+    <meta name="referrer" content="no-referrer" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; connect-src 'self' https://eastus.api.cognitive.microsoft.com https://eastus.tts.speech.microsoft.com wss://eastus.tts.speech.microsoft.com; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'"
+    />
+    <title>Loop · 영어 리스닝</title>
+    <link rel="manifest" href="manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="icon.png" />
+    <link rel="stylesheet" href="style.css" />
+    <script defer src="fflate.js"></script>
+    <script defer src="store.js"></script>
+    <script defer src="app.js"></script>
+    <script defer src="manage.js"></script>
+  </head>
+  <body>
+    <main>
+      <header>
+        <strong><img src="logo.svg" width="37" height="37" alt="" />Loop</strong
+        ><span>🇺🇸 <button id="gear" aria-label="설정"></button></span>
+      </header>
+      <section id="practice">
+        <article class="player">
+          <div class="row">
+            <span id="category">업무 영어</span
+            ><button id="counter" aria-label="문제 목록">목록</button>
+          </div>
+          <button id="title">불러오는 중…</button>
+          <div id="wave">
+            <canvas></canvas>
+            <div id="region" hidden></div>
+            <i id="cursor"></i><button id="left" class="pin" hidden>A</button
+            ><button id="right" class="pin" hidden>B</button>
+          </div>
+          <div class="row timing">
+            <span id="pos">0:00</span
+            ><input
+              type="range"
+              id="seek"
+              min="0"
+              step=".01"
+              value="0"
+              aria-label="재생 위치"
+            /><span id="length"></span>
+          </div>
+          <div class="row controls">
+            <button id="ab">A–B</button
+            ><button id="prev" aria-label="이전"></button
+            ><button id="play" aria-label="재생"></button
+            ><button id="next" aria-label="다음"></button
+            ><button id="repeat" aria-label="반복"></button>
+          </div>
+          <div class="row settings">
+            <div>
+              <button id="minus">−</button><button id="speed">1.00×</button
+              ><button id="plus">＋</button>
+            </div>
+            <div>
+              <button id="whole">문제 전체</button
+              ><button id="single">문장 단위</button>
+            </div>
+          </div>
+        </article>
+        <article>
+          <div class="row">
+            <button id="fold">스크립트</button
+            ><span
+              ><button id="ko">해석</button>
+              <button id="select">구간 지정</button></span
+            >
+          </div>
+          <div id="lines"></div>
+          <small id="hint"></small>
+        </article>
+      </section>
+      <section id="review" hidden>
+        <h1>약점 복습</h1>
+        <div class="row">
+          <button id="short">약점 구간</button
+          ><button id="long">체크 문장</button
+          ><button id="stars">즐겨찾기</button>
+        </div>
+        <div id="list"></div>
+      </section>
+      <section id="exam" hidden>
+        <h1>리스닝 시험</h1>
+        <button id="gap">구간 시험</button> <button id="full">문장 시험</button>
+        <article id="question"></article>
+      </section>
+      <section id="manage" hidden>
+        <h1>콘텐츠 관리</h1>
+        <article>
+          <h2>내 보관함</h2>
+          <p id="stats"></p>
+          <button id="catalog">문제 목록</button>
+          <button id="last">최근 생성분 듣기</button>
+          <p id="offline">오프라인 준비 확인 중</p>
+        </article>
+        <article>
+          <h2>Azure 음원 생성</h2>
+          <p>
+            기본 고급 10문장과 추가한 문장을 순서대로 저장해요. East US · Dragon
+            HD Omni
+          </p>
+          <select id="voice" aria-label="목소리">
+            <option>Ava</option>
+            <option>Andrew</option>
+          </select>
+          <input
+            id="key"
+            type="password"
+            autocomplete="off"
+            placeholder="East US Speech 키 · 저장 안 함"
+          />
+          <p id="pending"></p>
+          <small
+            >문장과 키는 Microsoft로 직접 전송돼요. 합성은 유료이며 중단하더라도
+            요청한 분량이 과금될 수 있어요.</small
+          >
+          <div class="actions">
+            <button id="one" class="blue">한 문장 생성</button
+            ><button id="batch">나머지 일괄 생성</button
+            ><button id="stop" hidden>다음 요청 중단</button>
+          </div>
+          <p role="status" id="status"></p>
+        </article>
+        <article>
+          <h2>ChatGPT 문장 추가</h2>
+          <p>기존 문장과 약점, 작성 지시문을 함께 내보내요.</p>
+          <button id="copy">ChatGPT용 복사</button>
+          <button id="txt">TXT 내보내기</button>
+          <textarea
+            id="paste"
+            placeholder="ChatGPT가 작성한 JSON을 붙여넣으세요"
+            rows="4"
+          ></textarea
+          ><button id="add">생성 목록에 추가</button>
+        </article>
+        <article>
+          <h2>백업 및 복원</h2>
+          <p>
+            기기 저장 데이터는 지워질 수 있어요. ZIP을 파일 앱에 보관하세요.
+          </p>
+          <button id="backup">ZIP 백업</button>
+          <button id="restore">가져오기</button
+          ><input hidden type="file" id="file" accept=".zip,.wav" />
+          <p>Loop ZIP 또는 기존 ‘출하 직전’ WAV를 가져올 수 있어요.</p>
+        </article>
+      </section>
+    </main>
+    <nav></nav>
+    <dialog>
+      <div class="row">
+        <h2 id="heading"></h2>
+        <button id="close">닫기</button>
+      </div>
+      <div id="sheet"></div>
+    </dialog>
+    <div id="toast" hidden role="status"></div>
+  </body>
+</html>
