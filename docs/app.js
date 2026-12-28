@@ -590,6 +590,15 @@ function source(m) {
     .lines.find((l) => l.id === m.lid)
 }
 function excerpt(m) {
+  if (m.ranges)
+    return m.ranges
+      .map((r) =>
+        tokens(m.line)
+          .slice(r.start, r.end + 1)
+          .join(' ')
+          .replace(/[.,!?;:]+$/, ''),
+      )
+      .join(' · ')
   const line = source(m)
   return m.start < 0
     ? m.a.toFixed(2) + ' – ' + m.b.toFixed(2) + '초'
@@ -1149,73 +1158,169 @@ function recordAnswer(m, ok, time) {
 }
 // Stable line IDs also cover previously saved packs without a blank field.
 const lessonBlanks = {
-  demo0: 'move the meeting',
-  demo1: 'revised schedule',
-  demo2: 'booked the conference room',
-  demo3: 'visitor pass',
-  demo4: 'by the end of',
-  demo5: 'Would you mind checking',
-  demo6: 'in twenty minutes',
-  demo7: 'waiting for',
-  demo8: 'walk me through',
-  demo9: 'go over',
-  hd0: 'pick up on',
-  hd1: 'get away with',
-  hd2: 'sign off on',
-  hd3: 'drop me off',
-  hd4: 'attributing the drop in overshoot to',
-  hd5: 'pushed back',
-  hd6: 'get off',
-  hd7: 'taken my share off',
-  hd8: 'shown up',
-  hd9: 'end up',
+  demo0: ['move the meeting', 'Friday morning'],
+  demo1: ['send you', 'revised schedule', 'this afternoon'],
+  demo2: ['booked', 'conference room'],
+  demo3: ['leave', 'visitor pass', 'front desk'],
+  demo4: ['shipment', 'arrive', 'end of the week'],
+  demo5: ['mind checking', 'invoice'],
+  demo6: ['last train', 'twenty minutes'],
+  demo7: ['still waiting for', 'test results'],
+  demo8: ['walk me through', 'new procedure'],
+  demo9: ['go over', 'changes', 'before we start'],
+  hd0: [
+    'Had it not been for',
+    'discrepancies',
+    'pick up on',
+    'final round of testing',
+    "would've gone ahead with",
+    'shipment',
+    'giving it a second thought',
+  ],
+  hd1: [
+    'what made him think',
+    'get away with',
+    'backing out',
+    'at the last minute',
+    'gone out of our way',
+    'accommodate his schedule',
+  ],
+  hd2: [
+    'As long as',
+    'Legal',
+    'gets back to us',
+    'comments',
+    'by Friday',
+    'meet the printing deadline',
+    'sign off on',
+    'final draft',
+    'until next week',
+  ],
+  hd3: [
+    'drive me all the way home',
+    'just wondering if',
+    'drop me off',
+    'station',
+    'headed that way',
+  ],
+  hd4: [
+    'be careful about',
+    'attributing',
+    'drop in overshoot',
+    'change in gate resistance',
+    'moved the probe',
+    'between the two runs',
+  ],
+  hd5: [
+    'By the time',
+    'found out',
+    'pushed back',
+    'move-in date',
+    'a couple of weeks',
+    'given my landlord notice',
+    'moving out',
+  ],
+  hd6: [
+    'traveling beyond',
+    'get off',
+    'Central',
+    'rather than',
+    'stay on',
+    'catch the shuttle bus',
+    'east exit',
+  ],
+  hd7: [
+    "wasn't until",
+    'sent you the money',
+    'dinner',
+    'realized',
+    'taken my share off',
+    'total',
+    'paid separately',
+  ],
+  hd8: [
+    "won't need to",
+    'submit another request',
+    'unless',
+    'never received',
+    'confirmation email',
+    'even if',
+    'refund',
+    "hasn't shown up",
+    'account',
+  ],
+  hd9: [
+    "As much as I'd love to",
+    'come along',
+    'wait and see',
+    'shifts',
+    'next week',
+    'say yes',
+    'end up',
+    'cancel on you',
+  ],
 }
-function locateBlank(line, phrase) {
-  if (typeof phrase !== 'string' || !phrase.trim()) return null
+function blankRanges(line, phrases) {
+  if (!Array.isArray(phrases) || !phrases.length) return null
   const words = tokens(line).map(norm),
-    target = phrase.trim().split(/\s+/).map(norm)
-  if (target.length >= words.length || target.some((w) => !w)) return null
-  const start = words.findIndex((_, i) =>
-    target.every((w, j) => words[i + j] === w),
-  )
-  return start < 0 ? null : { start, end: start + target.length - 1 }
-}
-function chooseBlank(line) {
-  const exact = locateBlank(line, line.blank || lessonBlanks[line.id])
-  if (exact) return exact
-  // Legacy personal sentences stay on-device.
-  const words = tokens(line).map(norm)
-  const text = words.join(' ')
-  const match = text.match(
-    /\b(?:[a-z]+ (?:me |him |her |it |them |us )?(?:up|out|back|off|down|over|away|through|along|around|ahead)(?: (?:with|on|to|of))?|(?:look|looking|looked) (?:into|after|forward to)|(?:run|ran|running) (?:into|out of)|(?:get|got|getting) (?:rid of|along with)|(?:deal|dealt|dealing) with|take care of|make sure|in charge of|as soon as|by the time)\b/g,
-  )
-  for (const phrase of match || []) {
-    const range = locateBlank(line, phrase)
-    if (range) return range
+    ranges = []
+  let cursor = 0,
+    hidden = 0
+  for (const phrase of phrases) {
+    if (typeof phrase !== 'string' || !phrase.trim()) return null
+    const parts = phrase.trim().split(/\s+/).map(norm)
+    if (parts.some((w) => !w)) return null
+    const start = words.findIndex(
+      (_, i) => i >= cursor && parts.every((w, j) => words[i + j] === w),
+    )
+    if (start < 0) return null
+    cursor = start + parts.length
+    hidden += parts.length
+    ranges.push({ start, end: cursor - 1 })
   }
-  const key = words.reduce(
-    (best, w, i) => (w.length > words[best].length ? i : best),
-    0,
-  )
-  return { start: key, end: key }
+  return hidden < words.length ? ranges : null
 }
 function phraseCards() {
   return [...state.packs, ...demos]
     .flatMap((p) =>
-      p.lines.map((line) => {
-        const range = chooseBlank(line)
-        return {
-          id: 'phrase:' + line.id + ':' + range.start + ':' + range.end,
-          pid: p.id,
-          lid: line.id,
+      p.lines.flatMap((line) => {
+        const ranges = blankRanges(
           line,
-          ...range,
-        }
+          line.blanks ||
+            lessonBlanks[line.id] ||
+            (line.blank ? [line.blank] : null),
+        )
+        if (!ranges) return []
+        const id =
+          'phrase:' +
+          line.id +
+          ':' +
+          ranges.map((r) => r.start + ':' + r.end).join(':')
+        return [{ id, pid: p.id, lid: line.id, line, ranges, ...ranges[0] }]
       }),
     )
     .sort((a, b) => Number(!!b.line.ready) - Number(!!a.line.ready))
 }
-
+function clozePrompt(line, ranges) {
+  const words = tokens(line),
+    html = []
+  let cursor = 0
+  ranges.forEach(({ start, end }, i) => {
+    html.push(...words.slice(cursor, start).map(esc))
+    html.push(
+      '<label class="blank" style="white-space:nowrap;color:#91caff">' +
+        (i + 1) +
+        ' <input class="part" style="width:8em;max-width:65vw;padding:7px;font-size:17px;margin:4px 0" aria-label="빈칸 ' +
+        (i + 1) +
+        '" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" enterkeyhint="' +
+        (i === ranges.length - 1 ? 'done' : 'next') +
+        '"></label>' +
+        esc(words[end].match(/[.,!?;:]+$/)?.[0] || ''),
+    )
+    cursor = end + 1
+  })
+  return html.concat(words.slice(cursor).map(esc)).join(' ')
+}
 function quiz() {
   cancelVoice()
   stopSample()
@@ -1233,9 +1338,14 @@ function quiz() {
   )
   $('question').innerHTML =
     (full
-      ? '<div class="filters"><button id="phrase">핵심 표현 빈칸</button><button id="dictate">전체 받아쓰기</button></div><p class="info">' +
+      ? '<div class="filters"><button id="phrase">핵심 내용 빈칸</button><button id="dictate">전체 받아쓰기</button></div><p class="info">' +
         (cloze
-          ? '모든 문장 · 빈칸만 입력하세요.'
+          ? '번호 순서대로 입력하거나 빈칸 답만 이어서 말하세요.' +
+            (needsBlanks().length
+              ? ' 기존 문장 ' +
+                needsBlanks().length +
+                '개는 관리 → 기존 문장 빈칸용 복사로 지정할 수 있어요.'
+              : '')
           : '체크한 문장 · 문장 전체를 입력하세요.') +
         '</p>'
       : '') +
@@ -1287,22 +1397,30 @@ function quiz() {
   const m = pool[q],
     line = source(m),
     s = state.stats[m.id],
-    expected = cloze
-      ? excerpt(m).replace(/^[^a-z0-9]+|[^a-z0-9]+$/gi, '')
-      : excerpt(m)
-  const prompt = dictation
-    ? '문장 전체를 받아쓰세요.'
-    : tokens(line)
-        .map((w, j) =>
-          j < m.start || j > m.end
-            ? esc(w)
-            : j === m.start
-              ? '<mark class="blank">빈칸</mark>' +
-                esc(tokens(line)[m.end].match(/[.,!?;:]+$/)?.[0] || '')
-              : '',
+    answers = cloze
+      ? m.ranges.map((r) =>
+          tokens(line)
+            .slice(r.start, r.end + 1)
+            .join(' ')
+            .replace(/[.,!?;:]+$/, ''),
         )
-        .filter(Boolean)
-        .join(' ')
+      : [],
+    expected = cloze ? answers.join(' ') : excerpt(m)
+  const prompt = cloze
+    ? clozePrompt(line, m.ranges)
+    : dictation
+      ? '문장 전체를 받아쓰세요.'
+      : tokens(line)
+          .map((w, j) =>
+            j < m.start || j > m.end
+              ? esc(w)
+              : j === m.start
+                ? '<mark class="blank">빈칸</mark>' +
+                  esc(tokens(line)[m.end].match(/[.,!?;:]+$/)?.[0] || '')
+                : '',
+          )
+          .filter(Boolean)
+          .join(' ')
   $('paper').innerHTML = `
  <div class="row"><button class="blue" id="listen">▶ 문장 듣기</button><span>${q + 1} / ${pool.length}</span><button id="qStar" aria-label="즐겨찾기">${fav(m) ? '★' : '☆'}</button></div>
  <details class="info"><summary>오답 ${s?.wrong || 0}회 · ${dueLabel(s)}</summary>총 ${s?.total || 0}회 · 최근 20회 표시
@@ -1311,6 +1429,22 @@ function quiz() {
  <div id="entry"><textarea id="answer" rows="2" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" placeholder="${dictation ? '문장 전체' : '빈칸에 들어갈 표현'} 입력"></textarea>
  <div class="row"><button id="mic">말하기</button><button class="blue" id="grade">${cloze ? '제출' : '정답 확인'}</button></div><button id="discard" hidden>취소</button><fieldset id="voiceOptions" class="info" style="border:none;padding:0;min-width:0"><label><input type="checkbox" id="onlineVoice" ${voiceEnabled ? 'checked' : ''}> 음성 인식 · 발음 평가</label><br>켠 상태로 말하면 메모리앱 음성 키로 녹음과 정답을 Azure에 전송해요. 31일 4시간 공유<input hidden type="password" autocomplete="off" id="voiceCode" placeholder="메모리앱 음성 전용 키"></fieldset></div><div id="take"></div>
  <div id="result"></div>`
+  const fields = Array.from($('paper').querySelectorAll('.part'))
+  if (cloze) {
+    $('answer').hidden = true
+    fields.forEach((input, i) => {
+      input.oninput = () => {
+        input.style.width =
+          Math.min(26, Math.max(8, input.value.length * 0.57 + 2)) + 'em'
+      }
+      input.onkeydown = (e) => {
+        if (e.key !== 'Enter' || e.isComposing) return
+        e.preventDefault()
+        if (fields[i + 1]) fields[i + 1].focus()
+        else $('grade').click()
+      }
+    })
+  }
   if (cloze && !line.ready) {
     $('listen').hidden = true
     $('listen').insertAdjacentHTML(
@@ -1339,13 +1473,46 @@ function quiz() {
   }
   click('grade', () => grade())
   function grade(scores = '') {
-    const answer = $('answer').value.trim()
-    const pass = !!norm(answer) && norm(answer) === norm(expected)
+    const typed = cloze && !$('answer').value
+    const values = fields.map((f) => f.value.trim())
+    const answer = typed
+      ? values.some(Boolean)
+        ? values.map((v) => v || '—').join(' · ')
+        : ''
+      : $('answer').value.trim()
+    const matches = answers.map((word, i) => norm(word) === norm(values[i]))
+    const pass = typed
+      ? matches.every(Boolean)
+      : !!norm(answer) && norm(answer) === norm(expected)
+    if (cloze) {
+      fields.forEach((f, i) => {
+        const key = document.createElement('strong')
+        key.textContent = answers[i]
+        key.style.color = !typed || matches[i] ? '#9decab' : '#ffaaa6'
+        f.parentElement.style.whiteSpace = 'normal'
+        f.parentElement.style.display = 'inline'
+        f.replaceWith(key)
+      })
+    }
+    const solution = cloze
+      ? answers
+          .map(
+            (a, i) =>
+              '<div style="color:' +
+              (!typed || matches[i] ? '#a8e6bd' : '#ffaaa6') +
+              '">' +
+              (i + 1) +
+              '. ' +
+              esc(a) +
+              '</div>',
+          )
+          .join('')
+      : esc(expected)
     $('entry').hidden = true
     $('result').innerHTML = `
- <h2>${pass ? '정답' : answer ? '답변 불일치' : '수동 판정'}</h2>
+ <h2>${typed ? matches.filter(Boolean).length + ' / ' + answers.length + ' · ' : ''}${pass ? '정답' : answer ? '답변 불일치' : '수동 판정'}</h2>
  <div class="info">내 답변</div><div class="english">${esc(answer || (recordingURL ? '내 녹음 듣기' : '미입력'))}</div>
- <div class="info">정답</div><div class="english solution">${esc(expected)}</div>
+ <div class="info">정답</div><div class="english solution">${solution}</div>
  <p>${esc(line.ko)}</p>${scores}
  <button class="blue" id="accept" ${!answer ? 'hidden' : ''}>${pass ? '정답' : '오답'}으로 기록하고 다음</button>
  <div class="info">직접 판정</div><div class="row"><button class="good" id="good">정답</button><button class="bad" id="bad">오답</button></div>`

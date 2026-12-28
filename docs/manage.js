@@ -14,6 +14,10 @@ opt.style.cssText =
 $('batch').parentElement.after(opt)
 function updateManage() {
   $('continueApprox').disabled = busy
+  fillOld.hidden = !needsBlanks().length
+  $('add').textContent = fillOld.hidden
+    ? '생성 목록에 추가'
+    : '문장 추가 또는 빈칸 적용'
   const n = countClips(),
     todo = queue()
   $('stats').textContent =
@@ -386,10 +390,57 @@ click('stop', () => {
   cancel = true
   statusMsg('현재 요청이 끝나면 멈춰요.')
 })
+const blankInstruction =
+  '각 문장의 뜻과 상황을 먼저 이해하고 듣는 사람이 놓치면 의미가 달라지는 내용을 모두 blanks 배열에 골라 줘. 명사·인물·장소·수치·일정·조건·부정·원인·결론·구동사 등에서 문맥상 중요한 것만 선택해. 개수나 품사를 일괄 적용하지 말고 서로 붙어 한 의미를 이루는 단어는 한 덩어리로 묶어. 원문 순서대로 겹치지 않는 연속된 어구를 그대로 복사해. blanks는 비우지 말고 문맥을 알 수 있는 부분은 남겨. en에는 빈칸 표시를 넣지 마.'
+function needsBlanks() {
+  return state.packs.flatMap((p) =>
+    p.lines.filter((l) => !l.blanks && !lessonBlanks[l.id]),
+  )
+}
+const fillOld = document.createElement('button')
+fillOld.textContent = '기존 문장 빈칸용 복사'
+$('txt').after(fillOld)
+fillOld.onclick = async () => {
+  const lines = needsBlanks()
+  if (!lines.length) return toast('기존 문장에 모두 빈칸이 지정돼 있어요.')
+  const request = [
+    blankInstruction,
+    '아래 문장의 en을 변경하지 말고 각 항목에 blanks를 추가해. {"updates":[{"en":"원문","blanks":["표현"]}]} 형태의 JSON만 반환해.',
+    JSON.stringify(lines.map((l) => ({ en: l.en }))),
+  ].join('\n')
+  try {
+    await navigator.clipboard.writeText(request)
+    toast('ChatGPT에 붙여넣고 받은 JSON을 아래에 넣으세요.')
+  } catch {
+    download('Loop-blanks.txt', new Blob([request], { type: 'text/plain' }))
+  }
+}
+async function applyBlanks(updates) {
+  const lines = needsBlanks()
+  const targets = new Map()
+  for (const x of updates) {
+    const l = lines.find((l) => l.en === x.en)
+    if (!l || targets.has(l) || !blankRanges(l, x.blanks))
+      return toast('원문이나 빈칸 범위를 확인하세요. 변경하지 않았어요.')
+    targets.set(l, x.blanks)
+  }
+  if (!targets.size) return toast('지정할 문장이 없어요.')
+  for (const [l, blanks] of targets) l.blanks = blanks
+  try {
+    await save()
+  } catch {
+    for (const l of targets.keys()) delete l.blanks
+    return
+  }
+  $('paste').value = ''
+  updateManage()
+  toast(targets.size + '문장 빈칸 지정 완료 · 음원은 그대로예요.')
+}
 function output() {
   return [
-    '기존 목록에서 약점과 자주 놓친 표현을 분석해 새 고난도 업무·일상 영어를 10문장 작성해. 기존 문장을 반복하지 말고 자연스러운 축약을 써. 2~3문장씩 한 문제로 묶어. 아래 구조의 JSON 배열만 반환해. 한 줄에 영어 한 문장, 한국어 해석, Azure용 영어 감정 태그 한 단어(소문자)를 넣어. 영어 원문에는 태그를 넣지 마. 모든 문장에 blank를 지정해. 중요한 구동사 하나를 우선하고 없으면 유용한 핵심 표현을 골라. 원문에서 띄어쓰기 단위로 연속된 표현을 그대로 복사해. 전체 문장은 금지하고 같은 표현이 두 번 나오지 않게 해.',
-    '[{"title":"제목","lines":[{"en":"Can we put off the meeting?","ko":"회의를 미룰 수 있을까요?","tone":"skeptical","blank":"put off"}]}]',
+    '기존 목록에서 약점과 자주 놓친 표현을 분석해 새 고난도 업무·일상 영어를 10문장 작성해. 기존 문장을 반복하지 말고 자연스러운 축약을 써. 2~3문장씩 한 문제로 묶어. 아래 구조의 JSON 배열만 반환해. 한 줄에 영어 한 문장, 한국어 해석, Azure용 영어 감정 태그 한 단어(소문자)를 넣어. 영어 원문에는 태그를 넣지 마.' +
+      blankInstruction,
+    '[{"title":"제목","lines":[{"en":"Can we put off the meeting until Friday?","ko":"회의를 금요일로 미룰까요?","tone":"skeptical","blanks":["put off","meeting","until Friday"]}]}]',
     '기존 영어 원문',
     ...allLines().map((l) => l.en),
     '약점 · 오답 횟수',
@@ -439,7 +490,8 @@ function validLine(l) {
       typeof l.ko === 'string' &&
       l.ko.length <= 1000 &&
       /^[a-z_]{1,28}$/.test(l.tone) &&
-      (l.blank === undefined || !!locateBlank(l, l.blank)),
+      (l.blank === undefined || !!blankRanges(l, [l.blank])) &&
+      (l.blanks === undefined || !!blankRanges(l, l.blanks)),
   )
 }
 click('add', async () => {
@@ -449,6 +501,7 @@ click('add', async () => {
         .value.trim()
         .replace(/^```(?:json)?\s*|\s*```$/g, ''),
     )
+    if (Array.isArray(data?.updates)) return await applyBlanks(data.updates)
     check(Array.isArray(data) && data.length <= 100)
     const seen = new Set(allLines().map((l) => norm(l.en))),
       newPacks = []
@@ -468,13 +521,12 @@ click('add', async () => {
           ko: x.ko.trim(),
           tone: x.tone || 'serious',
         }
-        if (x.blank !== undefined) {
-          if (!locateBlank(l, x.blank))
-            return toast(
-              '빈칸은 원문에 이어진 표현으로 지정하세요 · ' + l.en.slice(0, 35),
-            )
-          l.blank = x.blank.trim()
-        }
+        const blanks = x.blanks ?? (x.blank ? [x.blank] : null)
+        if (!blankRanges(l, blanks))
+          return toast(
+            'AI가 지정한 blanks가 없거나 원문과 달라요 · ' + l.en.slice(0, 35),
+          )
+        l.blanks = blanks
         validLine(l)
         if (seen.has(norm(l.en))) continue
         seen.add(norm(l.en))
@@ -722,6 +774,7 @@ async function restore(file) {
         check(old.lines.length === p.lines.length)
         p.lines.forEach((l, i) => {
           check(old.lines[i].id === l.id && old.lines[i].en === l.en)
+          if (l.blanks && !old.lines[i].blanks) old.lines[i].blanks = l.blanks
           if (l.ready) old.lines[i].ready = true
         })
       }
@@ -756,7 +809,7 @@ if ('serviceWorker' in navigator)
   navigator.serviceWorker
     .register('./sw.js')
     .then(() => navigator.serviceWorker.ready)
-    .then(() => ($('offline').textContent = '오프라인 준비 완료 · v1.3'))
+    .then(() => ($('offline').textContent = '오프라인 준비 완료 · v1.4'))
     .catch(
       () =>
         ($('offline').textContent =
