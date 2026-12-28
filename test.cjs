@@ -66,6 +66,8 @@ const { chromium } = require('playwright'),
     await click('[data-task=listen]')
     await wait('sample.currentTime>.1')
     await click('nav button:nth-child(3)')
+    assert(await p.isChecked('#onlineVoice'))
+    await click('#onlineVoice')
     await click('#mic')
     await wait("document.querySelector('#mic').textContent.includes('종료')")
     await p.waitForTimeout(400)
@@ -84,6 +86,7 @@ const { chromium } = require('playwright'),
     assert(
       await ev("document.querySelector('#listen+span').textContent==='1 / 1'"),
     )
+    assert(!(await p.isChecked('#onlineVoice')))
     const target = await ev('excerpt(state.marks[1])')
     let nAI = 0
     await p.route(
