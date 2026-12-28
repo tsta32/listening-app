@@ -886,20 +886,21 @@ document.addEventListener('visibilitychange', () => {
 })
 const voiceHost =
   'https://memory-app-pronunciation-test.memory-app-voice-test.workers.dev'
-let voiceToken = '',
+let voiceEnabled = true,
+  voiceToken = '',
   nextVoice = 0,
   asking = false
-function enableVoice() {
-  const enabled = $('onlineVoice').checked
-  voiceToken = ''
-  if (enabled) {
+function enableVoice(event) {
+  voiceEnabled = $('onlineVoice').checked
+  if (!voiceEnabled) voiceToken = ''
+  if (voiceEnabled && !voiceToken) {
     try {
       voiceToken =
         localStorage.getItem('memory-app.voice-token:' + voiceHost) || ''
     } catch {}
   }
-  $('voiceCode').hidden = !enabled || !!voiceToken
-  if (!$('voiceCode').hidden) $('voiceCode').focus()
+  $('voiceCode').hidden = !voiceEnabled || !!voiceToken
+  if (event && !$('voiceCode').hidden) $('voiceCode').focus()
   else $('voiceCode').value = ''
 }
 function scoresFor(a, transcript, seconds) {
@@ -1211,7 +1212,7 @@ function quiz() {
  ${(s?.history || []).map((h) => '<div>' + new Date(h.time).toLocaleString('ko-KR') + ' · ' + (h.ok ? '정답' : '오답') + '</div>').join('')}</details>
  <div class="english">${prompt}</div>
  <div id="entry"><textarea id="answer" rows="2" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" placeholder="${full ? '문장 전체' : '빈칸에 들어갈 표현'} 입력"></textarea>
- <div class="row"><button id="mic">말하기</button><button class="blue" id="grade">정답 확인</button></div><button id="discard" hidden>취소</button><fieldset id="voiceOptions" class="info" style="border:none;padding:0;min-width:0"><label><input type="checkbox" id="onlineVoice" ${voiceToken ? 'checked' : ''}> 음성 인식 · 발음 평가</label><br>켜면 메모리앱 음성 키로 녹음과 정답을 Azure에 전송해요. 31일 4시간 공유<input hidden type="password" autocomplete="off" id="voiceCode" placeholder="메모리앱 음성 전용 키"></fieldset></div><div id="take"></div>
+ <div class="row"><button id="mic">말하기</button><button class="blue" id="grade">정답 확인</button></div><button id="discard" hidden>취소</button><fieldset id="voiceOptions" class="info" style="border:none;padding:0;min-width:0"><label><input type="checkbox" id="onlineVoice" ${voiceEnabled ? 'checked' : ''}> 음성 인식 · 발음 평가</label><br>켠 상태로 말하면 메모리앱 음성 키로 녹음과 정답을 Azure에 전송해요. 31일 4시간 공유<input hidden type="password" autocomplete="off" id="voiceCode" placeholder="메모리앱 음성 전용 키"></fieldset></div><div id="take"></div>
  <div id="result"></div>`
   click('qStar', (e) => {
     star(m)
@@ -1220,6 +1221,7 @@ function quiz() {
   startMic = () => record(grade, expected)
   click('mic', startMic)
   $('onlineVoice').onchange = enableVoice
+  enableVoice()
   click('discard', stopRecording)
   click('listen', (e) => {
     $('recorded')?.pause()
