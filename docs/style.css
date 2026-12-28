@@ -517,3 +517,77 @@ mark {
   width: 100%;
   margin-top: 12px;
 }
+#paper input.part {
+  display: inline-block;
+  vertical-align: middle;
+  max-width: 90%;
+  margin: 4px 0;
+  padding: 8px 3px;
+  border: 0;
+  border-bottom: 2px solid #65aeff;
+  border-radius: 5px 5px 0 0;
+  font:
+    17px ui-monospace,
+    monospace;
+  text-align: center;
+  background: #0a1a2e;
+  color: #d5ecff;
+}
+#paper input.part::placeholder {
+  color: #6390bc;
+  opacity: 0.88;
+}
+#paper input.part:focus {
+  outline: 2px solid #69b8ff;
+  background: #172f4c;
+}
+.catalogFilters {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 7px;
+  position: sticky;
+  top: 0;
+  background: #122339;
+  padding: 6px 0;
+  z-index: 1;
+}
+.catalogFilters select {
+  min-width: 0;
+  padding: 10px 6px;
+  font-size: 15px;
+}
+.lesson {
+  border-bottom: 1px solid #31475f;
+  padding: 10px 0;
+}
+.lesson .entry {
+  padding: 7px 0;
+  border: none;
+  overflow-wrap: anywhere;
+}
+.lesson .entry b {
+  float: right;
+  font-size: 13px;
+  padding: 3px 6px;
+  border-radius: 6px;
+  background: #0b1b30;
+  margin-left: 5px;
+}
+.lesson details {
+  font-size: 14px;
+  color: #a2bad5;
+  padding: 5px 0;
+  overflow-wrap: anywhere;
+}
+.lesson summary {
+  cursor: pointer;
+}
+.lesson .waiting {
+  color: #ffc580;
+}
+.lesson .done {
+  color: #83e4c2;
+}
+.lesson .demo {
+  color: #a5bbd4;
+}

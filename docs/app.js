@@ -149,7 +149,11 @@ async function loadPack(id, position = 0) {
   $('title').textContent = pack.title
   $('category').textContent = pack.id.startsWith('sample')
     ? '업무 영어 · 기본 음원'
-    : '저장 음원 · ' + rows.length + '문장'
+    : [
+        describePack(p).kind,
+        describePack(p).domain,
+        describePack(p).status,
+      ].join(' · ')
   $('counter').textContent =
     String(list.indexOf(p) + 1).padStart(2, '0') +
     ' / ' +
@@ -161,33 +165,135 @@ async function loadPack(id, position = 0) {
   renderLines()
   remember()
 }
+const topics = [
+  '출하·품질',
+  '일정 변경',
+  '법무·인쇄',
+  '이동·약속',
+  '기술·시험',
+  '주거·이사',
+  '교통',
+  '식사·정산',
+  '구매·환불',
+  '친구·약속',
+]
+const formats = ['대화', '안내방송', '뉴스', '단문', '기타']
+const domains = ['업무', '일상', '기타']
+function describePack(p) {
+  const demo = demos.includes(p),
+    i = /^ava[0-9]$/.test(p.id) ? Number(p.id.slice(3)) : -1
+  const kind = formats.includes(p.kind)
+    ? p.kind
+    : i === 6
+      ? '안내방송'
+      : demo || p.lines.length === 1
+        ? '단문'
+        : '기타'
+  const domain = domains.includes(p.domain)
+    ? p.domain
+    : i >= 0
+      ? [0, 1, 2, 4].includes(i)
+        ? '업무'
+        : '일상'
+      : demo
+        ? '업무'
+        : '기타'
+  const topic = typeof p.topic === 'string' ? p.topic : topics[i] || ''
+  const status = demo
+    ? '기본 음원'
+    : p.lines.every((l) => l.ready)
+      ? '생성 완료'
+      : p.lines.some((l) => l.ready)
+        ? '일부 생성'
+        : '미생성'
+  return { kind, domain, topic, status }
+}
+let catalogFilter = { kind: '', domain: '', topic: '', status: '내 문제' }
 function catalog() {
+  const items = [...state.packs, ...demos].map((p) => ({
+    p,
+    ...describePack(p),
+  }))
+  const controls = (key, title, choices) =>
+    '<select id="pick-' +
+    key +
+    '" aria-label="' +
+    title +
+    '">' +
+    ['', ...choices]
+      .map(
+        (v, i) =>
+          '<option value="' +
+          i +
+          '" ' +
+          (catalogFilter[key] === v ? 'selected' : '') +
+          '>' +
+          esc(v || title + ' 전체') +
+          '</option>',
+      )
+      .join('') +
+    '</select>'
+  const filters = [
+    ['kind', '유형', formats],
+    ['domain', '분야', domains],
+    ['topic', '주제', [...new Set(items.map((x) => x.topic).filter(Boolean))]],
+    [
+      'status',
+      '음원',
+      ['내 문제', '생성 완료', '일부 생성', '미생성', '기본 음원'],
+    ],
+  ]
   sheet(
     '문제 목록',
-    library()
-      .map(
-        (p, i) =>
-          '<button class="entry" data-n="' +
-          i +
-          '">' +
-          (i + 1) +
-          '　' +
-          esc(p.title) +
-          '<span>' +
-          p.lines.filter((l) => l.ready).length +
-          '문장 · ' +
-          (i < 3 ? '기본 음원' : '저장됨') +
-          '</span></button>',
-      )
-      .join(''),
+    '<div class="catalogFilters">' +
+      filters.map((f) => controls(...f)).join('') +
+      '</div><div id="catalogList"></div>',
   )
-  $('sheet').onclick = (e) => {
-    let b = e.target.closest('.entry')
-    if (!b) return
+  function render() {
+    const visible = items.filter((item) =>
+      Object.entries(catalogFilter).every(
+        ([k, v]) =>
+          !v ||
+          (k === 'status' && v === '내 문제'
+            ? item.status !== '기본 음원'
+            : item[k] === v),
+      ),
+    )
+    $('catalogList').innerHTML =
+      visible
+        .map(({ p, kind, domain, topic, status }) => {
+          const play = p.lines.some((l) => l.ready)
+          const badge =
+            status === '생성 완료'
+              ? 'done'
+              : status === '기본 음원'
+                ? 'demo'
+                : 'waiting'
+          return `<div class="lesson"><button class="entry" data-pack="${items.findIndex((item) => item.p === p)}"><b class="${badge}">${status}</b>${esc(p.title)}<span>${[kind, domain, topic].filter(Boolean).map(esc).join(' · ')}${play ? '　▶' : ''}</span></button><details><summary>문장별 음원 상태</summary>${p.lines.map((l) => '<p><b class="' + (l.ready ? 'done' : 'waiting') + '">' + (l.ready ? (status === '기본 음원' ? '기본' : '생성 완료') : '미생성') + '</b> ' + esc([l.speaker, l.voice].filter(Boolean).join(' · ')) + ' ' + esc(l.en) + '</p>').join('')}</details></div>`
+        })
+        .join('') || '<p>조건에 맞는 문제가 없어요. 다른 필터를 골라보세요.</p>'
+  }
+  for (const [key, , choices] of filters) {
+    const el = $('pick-' + key)
+    el.onchange = () => {
+      catalogFilter[key] = choices[el.selectedIndex - 1] || ''
+      render()
+    }
+  }
+  $('catalogList').onclick = (e) => {
+    const button = e.target.closest('button[data-pack]')
+    if (!button) return
+    const p = items[Number(button.dataset.pack)].p
+    if (!p.lines[0].ready) {
+      const d = button.nextElementSibling
+      d.open = !d.open
+      return
+    }
     closeSheet()
     go(0)
-    loadPack(library()[b.dataset.n].id)
+    loadPack(p.id)
   }
+  render()
 }
 for (const id of ['title', 'counter', 'catalog']) click(id, catalog)
 function play(a, b, loop = repeat, start = a) {
@@ -398,6 +504,9 @@ function renderLines() {
         '><div class="sentence" id="line' +
         i +
         '">' +
+        (r.speaker
+          ? '<small style="color:#90caff">' + esc(r.speaker) + '</small> '
+          : '') +
         words +
         tools +
         (translate ? '<small>' + esc(r.ko) + '</small>' : '') +
@@ -1304,22 +1413,48 @@ function phraseCards() {
 function clozePrompt(line, ranges) {
   const words = tokens(line),
     html = []
-  let cursor = 0
-  ranges.forEach(({ start, end }, i) => {
+  let cursor = 0,
+    n = 0
+  for (const { start, end } of ranges) {
     html.push(...words.slice(cursor, start).map(esc))
-    html.push(
-      '<label class="blank" style="white-space:nowrap;color:#91caff">' +
-        (i + 1) +
-        ' <input class="part" style="width:8em;max-width:65vw;padding:7px;font-size:17px;margin:4px 0" aria-label="빈칸 ' +
-        (i + 1) +
-        '" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" enterkeyhint="' +
-        (i === ranges.length - 1 ? 'done' : 'next') +
-        '"></label>' +
-        esc(words[end].match(/[.,!?;:]+$/)?.[0] || ''),
-    )
+    for (let j = start; j <= end; j++) {
+      const word = words[j].replace(/[.,!?;:]+$/, '')
+      const size = Math.min(26, Math.max(2, word.length))
+      html.push(
+        `<input class="part" style="width:${size + 1.4}ch" placeholder="${'─'.repeat(size)}" aria-label="빈칸 ${++n}" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" enterkeyhint="${j === ranges.at(-1).end ? 'done' : 'next'}">${esc(words[j].slice(word.length))}`,
+      )
+    }
     cursor = end + 1
-  })
+  }
   return html.concat(words.slice(cursor).map(esc)).join(' ')
+}
+function setupWordFields(fields) {
+  fields.forEach((input, i) => {
+    const move = () => fields[i + 1]?.focus()
+    input.oninput = (e) => {
+      if (e.isComposing) return
+      const parts = input.value.trim().split(/\s+/)
+      if (parts.length > 1 || /\s$/.test(input.value)) {
+        let j = i
+        for (const word of parts) {
+          if (j === fields.length) break
+          fields[j++].value = word
+        }
+        fields[Math.min(j, fields.length - 1)].focus()
+      }
+    }
+    input.onkeydown = (e) => {
+      if (e.isComposing) return
+      if (e.key === 'Backspace' && !input.value && i) {
+        e.preventDefault()
+        fields[i - 1].focus()
+      } else if (e.key === ' ' || e.key === 'Enter') {
+        e.preventDefault()
+        if (fields[i + 1]) move()
+        else if (e.key === 'Enter') $('grade').click()
+      }
+    }
+  })
 }
 function quiz() {
   cancelVoice()
@@ -1340,7 +1475,7 @@ function quiz() {
     (full
       ? '<div class="filters"><button id="phrase">핵심 내용 빈칸</button><button id="dictate">전체 받아쓰기</button></div><p class="info">' +
         (cloze
-          ? '번호 순서대로 입력하거나 빈칸 답만 이어서 말하세요.' +
+          ? '한 칸에 한 단어 · 띄어쓰기로 다음 칸 이동' +
             (needsBlanks().length
               ? ' 기존 문장 ' +
                 needsBlanks().length +
@@ -1398,11 +1533,10 @@ function quiz() {
     line = source(m),
     s = state.stats[m.id],
     answers = cloze
-      ? m.ranges.map((r) =>
+      ? m.ranges.flatMap((r) =>
           tokens(line)
             .slice(r.start, r.end + 1)
-            .join(' ')
-            .replace(/[.,!?;:]+$/, ''),
+            .map((w) => w.replace(/[.,!?;:]+$/, '')),
         )
       : [],
     expected = cloze ? answers.join(' ') : excerpt(m)
@@ -1432,18 +1566,7 @@ function quiz() {
   const fields = Array.from($('paper').querySelectorAll('.part'))
   if (cloze) {
     $('answer').hidden = true
-    fields.forEach((input, i) => {
-      input.oninput = () => {
-        input.style.width =
-          Math.min(26, Math.max(8, input.value.length * 0.57 + 2)) + 'em'
-      }
-      input.onkeydown = (e) => {
-        if (e.key !== 'Enter' || e.isComposing) return
-        e.preventDefault()
-        if (fields[i + 1]) fields[i + 1].focus()
-        else $('grade').click()
-      }
-    })
+    setupWordFields(fields)
   }
   if (cloze && !line.ready) {
     $('listen').hidden = true
@@ -1477,7 +1600,7 @@ function quiz() {
     const values = fields.map((f) => f.value.trim())
     const answer = typed
       ? values.some(Boolean)
-        ? values.map((v) => v || '—').join(' · ')
+        ? values.map((v) => v || '—').join(' ')
         : ''
       : $('answer').value.trim()
     const matches = answers.map((word, i) => norm(word) === norm(values[i]))
@@ -1489,25 +1612,10 @@ function quiz() {
         const key = document.createElement('strong')
         key.textContent = answers[i]
         key.style.color = !typed || matches[i] ? '#9decab' : '#ffaaa6'
-        f.parentElement.style.whiteSpace = 'normal'
-        f.parentElement.style.display = 'inline'
         f.replaceWith(key)
       })
     }
-    const solution = cloze
-      ? answers
-          .map(
-            (a, i) =>
-              '<div style="color:' +
-              (!typed || matches[i] ? '#a8e6bd' : '#ffaaa6') +
-              '">' +
-              (i + 1) +
-              '. ' +
-              esc(a) +
-              '</div>',
-          )
-          .join('')
-      : esc(expected)
+    const solution = cloze ? esc(excerpt(m)) : esc(expected)
     $('entry').hidden = true
     $('result').innerHTML = `
  <h2>${typed ? matches.filter(Boolean).length + ' / ' + answers.length + ' · ' : ''}${pass ? '정답' : answer ? '답변 불일치' : '수동 판정'}</h2>

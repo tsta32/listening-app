@@ -287,16 +287,70 @@ async function azure(line, key, voice) {
 }
 async function storeClip(line, clip) {
   let old = state.latest
+  const previousVoice = line.voice
+  if (clip.voice) line.voice = clip.voice
   line.ready = true
   state.latest = line.id
   try {
     await save([[line.id, clip]])
   } catch (e) {
+    line.voice = previousVoice
     line.ready = false
     state.latest = old
     throw e
   }
 }
+function planVoices(packs, work, choice) {
+  const plan = new Map()
+  if (choice !== 'random') {
+    for (const line of work) plan.set(line, choice)
+    return plan
+  }
+  const pending = new Set(work)
+  let balance = 0
+  const groups = []
+  for (const p of packs) {
+    const dialogue = p.kind === '대화'
+    const narrator = ['안내방송', '뉴스'].includes(p.kind)
+    const roles = [...new Set(p.lines.map((l) => l.speaker))]
+    const side = (l) => (dialogue ? roles.indexOf(l.speaker) % 2 : 0)
+    const sign = (l) => (side(l) ? -1 : 1)
+    const known = p.lines.find(
+      (l) => l.ready && ['Ava', 'Andrew'].includes(l.voice),
+    )
+    const lines = p.lines.filter((l) => pending.has(l))
+    if (!lines.length) continue
+    if (!dialogue && !narrator) {
+      for (const l of lines)
+        groups.push({ lines: [l], sign: () => 1, weight: 1 })
+      continue
+    }
+    const weight = lines.reduce((sum, l) => sum + sign(l), 0)
+    if (known) {
+      const direction = (known.voice === 'Ava' ? 1 : -1) * sign(known)
+      for (const l of lines)
+        plan.set(l, sign(l) * direction > 0 ? 'Ava' : 'Andrew')
+      balance += weight * direction
+    } else groups.push({ lines, sign, weight, shuffle: Math.random() })
+  }
+  for (const g of groups) g.shuffle ??= Math.random()
+  groups.sort(
+    (a, b) => Math.abs(b.weight) - Math.abs(a.weight) || a.shuffle - b.shuffle,
+  )
+  for (const g of groups) {
+    const direction =
+      balance * g.weight
+        ? -Math.sign(balance * g.weight)
+        : Math.random() < 0.5
+          ? 1
+          : -1
+    for (const l of g.lines)
+      plan.set(l, g.sign(l) * direction > 0 ? 'Ava' : 'Andrew')
+    balance += g.weight * direction
+  }
+  return plan
+}
+
 async function generate(batch) {
   if (busy) return
   const key = $('key').value.trim(),
@@ -306,10 +360,16 @@ async function generate(batch) {
   const allowApprox = batch && $('continueApprox').checked
   let estimated = 0
   const work = batch ? queue() : queue().slice(0, 1)
+  const plan = planVoices(state.packs, work, voice)
+  const ava = work.filter((l) => plan.get(l) === 'Ava').length
+  const label =
+    voice === 'random'
+      ? '랜덤 (Ava ' + ava + ' · Andrew ' + (work.length - ava) + ')'
+      : voice
   if (
     !work.length ||
     !confirm(
-      voice +
+      label +
         ' Omni로 ' +
         work.length +
         '문장을 생성할까요? Azure 사용료가 발생해요.' +
@@ -329,7 +389,7 @@ async function generate(batch) {
       if (cancel) break
       statusMsg(i + 1 + ' / ' + work.length + ' 합성 중 · 화면을 켜 두세요.')
       if (await io(x.id)) throw Error('기존 저장본 발견 · 새로고침해 주세요.')
-      const clip = await azure(x, key, voice)
+      const clip = await azure(x, key, plan.get(x))
       await storeClip(x, clip)
       updateManage()
       if (!clip.t) estimated++
@@ -438,9 +498,9 @@ async function applyBlanks(updates) {
 }
 function output() {
   return [
-    '기존 목록에서 약점과 자주 놓친 표현을 분석해 새 고난도 업무·일상 영어를 10문장 작성해. 기존 문장을 반복하지 말고 자연스러운 축약을 써. 2~3문장씩 한 문제로 묶어. 아래 구조의 JSON 배열만 반환해. 한 줄에 영어 한 문장, 한국어 해석, Azure용 영어 감정 태그 한 단어(소문자)를 넣어. 영어 원문에는 태그를 넣지 마.' +
+    '기존 원문과 약점을 분석해 자연스러운 축약과 연음이 있는 고난도 영어 리스닝 한 세트를 작성해. 별도 요청이 없으면 두 사람이 주고받는 대화 한 문제로 작성해. 유형을 요청하면 안내방송 또는 뉴스도 가능해. 한 문제는 하나의 일관된 상황으로, 일반 대화는 6~8문장, 긴 문제는 토익 파트 4 연습용으로 80~120단어 안팎의 6~12문장으로 구성해. 업무와 일상 맥락을 다양하게 쓰고 기존 문장을 반복하지 마. 제목은 한국어로 주제를 구체적으로 밝혀. kind는 대화/안내방송/뉴스, domain은 업무/일상, topic은 회의·일정, 기술·시험, 구매·환불, 교통 등 간결한 한국어 세부 주제. 대화에서는 speaker에 A와 B를 둘 다 사용하고 한 화자는 같은 기호를 유지해. 단독 화자는 A. lines의 각 항목은 문장 하나씩. ko는 한국어 해석, tone은 상황에 맞는 Azure용 소문자 영어 감정 태그 한 단어. 원문에는 화자나 감정 태그를 쓰지 마. 아래 예시는 구조만 참고하고 JSON 배열만 반환해.' +
       blankInstruction,
-    '[{"title":"제목","lines":[{"en":"Can we put off the meeting until Friday?","ko":"회의를 금요일로 미룰까요?","tone":"skeptical","blanks":["put off","meeting","until Friday"]}]}]',
+    '[{"title":"인쇄 일정 재조정","kind":"대화","domain":"업무","topic":"회의·일정","lines":[{"speaker":"A","en":"Can we put off the meeting until Friday?","ko":"회의를 금요일로 미룰까요?","tone":"skeptical","blanks":["put off","meeting","until Friday"]},{"speaker":"B","en":"Only if the printer agrees to extend the deadline.","ko":"인쇄소가 마감을 늦춰 줘야 가능해요.","tone":"serious","blanks":["Only if","printer","extend the deadline"]}]}]',
     '기존 영어 원문',
     ...allLines().map((l) => l.en),
     '약점 · 오답 횟수',
@@ -513,6 +573,19 @@ click('add', async () => {
           Array.isArray(p.lines) &&
           p.lines.length <= 12,
       )
+      const meta = {}
+      if (p.kind !== undefined) {
+        check(formats.includes(p.kind))
+        meta.kind = p.kind
+      }
+      if (p.domain !== undefined) {
+        check(domains.includes(p.domain))
+        meta.domain = p.domain
+      }
+      if (p.topic !== undefined) {
+        check(typeof p.topic === 'string' && p.topic.length <= 48)
+        meta.topic = p.topic.trim()
+      }
       const lines = []
       for (const x of p.lines) {
         const l = {
@@ -520,6 +593,10 @@ click('add', async () => {
           en: x.en.trim().replace(/\s+/g, ' '),
           ko: x.ko.trim(),
           tone: x.tone || 'serious',
+        }
+        if (x.speaker !== undefined) {
+          check(/^[A-Z]$/.test(x.speaker) && typeof x.speaker === 'string')
+          l.speaker = x.speaker
         }
         const blanks = x.blanks ?? (x.blank ? [x.blank] : null)
         if (!blankRanges(l, blanks))
@@ -532,7 +609,15 @@ click('add', async () => {
         seen.add(norm(l.en))
         lines.push(l)
       }
-      if (lines.length) newPacks.push({ id: uid(), title: p.title, lines })
+      if (
+        lines.length &&
+        meta.kind === '대화' &&
+        (!lines.every((l) => l.speaker) ||
+          new Set(lines.map((l) => l.speaker)).size < 2)
+      )
+        return toast('대화에는 서로 다른 화자 A와 B가 필요해요.')
+      if (lines.length)
+        newPacks.push({ id: uid(), title: p.title, lines, ...meta })
     }
     if (!newPacks.length) return toast('추가할 새 문장이 없어요.')
     state.packs.push(...newPacks)
@@ -687,6 +772,7 @@ async function restore(file) {
                   v.ends[i] <= len,
               ),
           )
+        if (['Ava', 'Andrew'].includes(v.voice)) l.voice = v.voice
         known.set(l.id, [p.id, l, len])
         if (!(await io(l.id)))
           clips.push([
@@ -775,7 +861,10 @@ async function restore(file) {
         p.lines.forEach((l, i) => {
           check(old.lines[i].id === l.id && old.lines[i].en === l.en)
           if (l.blanks && !old.lines[i].blanks) old.lines[i].blanks = l.blanks
-          if (l.ready) old.lines[i].ready = true
+          if (l.ready) {
+            old.lines[i].ready = true
+            if (l.voice && !old.lines[i].voice) old.lines[i].voice = l.voice
+          }
         })
       }
     }
@@ -809,7 +898,7 @@ if ('serviceWorker' in navigator)
   navigator.serviceWorker
     .register('./sw.js')
     .then(() => navigator.serviceWorker.ready)
-    .then(() => ($('offline').textContent = '오프라인 준비 완료 · v1.4'))
+    .then(() => ($('offline').textContent = '오프라인 준비 완료 · v1.5'))
     .catch(
       () =>
         ($('offline').textContent =
