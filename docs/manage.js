@@ -311,7 +311,7 @@ function planVoices(packs, work, choice) {
   const groups = []
   for (const p of packs) {
     const dialogue = p.kind === '대화'
-    const narrator = ['안내방송', '뉴스'].includes(p.kind)
+    const narrator = ['프레젠테이션', '안내방송', '뉴스'].includes(p.kind)
     const roles = [...new Set(p.lines.map((l) => l.speaker))]
     const side = (l) => (dialogue ? roles.indexOf(l.speaker) % 2 : 0)
     const sign = (l) => (side(l) ? -1 : 1)
@@ -498,7 +498,7 @@ async function applyBlanks(updates) {
 }
 function output() {
   return [
-    '기존 원문과 약점을 분석해 자연스러운 축약과 연음이 있는 고난도 영어 리스닝 한 세트를 작성해. 별도 요청이 없으면 두 사람이 주고받는 대화 한 문제로 작성해. 유형을 요청하면 안내방송 또는 뉴스도 가능해. 한 문제는 하나의 일관된 상황으로, 일반 대화는 6~8문장, 긴 문제는 토익 파트 4 연습용으로 80~120단어 안팎의 6~12문장으로 구성해. 업무와 일상 맥락을 다양하게 쓰고 기존 문장을 반복하지 마. 제목은 한국어로 주제를 구체적으로 밝혀. kind는 대화/안내방송/뉴스, domain은 업무/일상, topic은 회의·일정, 기술·시험, 구매·환불, 교통 등 간결한 한국어 세부 주제. 대화에서는 speaker에 A와 B를 둘 다 사용하고 한 화자는 같은 기호를 유지해. 단독 화자는 A. lines의 각 항목은 문장 하나씩. ko는 한국어 해석, tone은 상황에 맞는 Azure용 소문자 영어 감정 태그 한 단어. 원문에는 화자나 감정 태그를 쓰지 마. 아래 예시는 구조만 참고하고 JSON 배열만 반환해.' +
+    '기존 원문과 약점을 분석해 자연스러운 축약과 연음이 있는 고난도 영어 리스닝 한 세트를 작성해. 사용자가 요청한 문제 수만큼 독립된 JSON 객체를 작성해. 수량 미지정 시 대화 한 문제로 작성해. 지정한 유형이 있으면 우선해. 그 외에는 문제 개수 기준 대화 50%, 업무 프레젠테이션 30%, 안내방송 10%, 뉴스 10%로 배분해. 10문제면 각각 5개, 3개, 1개, 1개야. 정수가 안 되면 내림 후 소수 부분이 큰 순으로 한 개씩 배분해. 한 문제에는 한 유형만 사용해. 단문은 요청 시에만 작성해. 프레젠테이션은 업무 분야의 단독 발표로, 기술 검토·시험 결과·프로젝트 진행 보고 등을 도입부터 결론까지 발표자 A 한 명이 80~120단어로 설명해. 질의응답이나 대화를 섞지 마. 한 문제는 하나의 일관된 상황으로, 일반 대화는 6~8문장, 긴 문제는 토익 파트 4 연습용으로 80~120단어 안팎의 6~12문장으로 구성해. 업무와 일상 맥락을 다양하게 쓰고 기존 문장을 반복하지 마. 제목은 한국어로 주제를 구체적으로 밝혀. kind는 대화/프레젠테이션/안내방송/뉴스/단문, domain은 업무/일상, topic은 회의·일정, 기술·시험, 구매·환불, 교통 등 간결한 한국어 세부 주제. 대화에서는 speaker에 A와 B를 둘 다 사용하고 한 화자는 같은 기호를 유지해. 단독 화자는 A. lines의 각 항목은 문장 하나씩. ko는 한국어 해석, tone은 상황에 맞는 Azure용 소문자 영어 감정 태그 한 단어. 원문에는 화자나 감정 태그를 쓰지 마. 아래 예시는 구조만 참고하고 JSON 배열만 반환해.' +
       blankInstruction,
     '[{"title":"인쇄 일정 재조정","kind":"대화","domain":"업무","topic":"회의·일정","lines":[{"speaker":"A","en":"Can we put off the meeting until Friday?","ko":"회의를 금요일로 미룰까요?","tone":"skeptical","blanks":["put off","meeting","until Friday"]},{"speaker":"B","en":"Only if the printer agrees to extend the deadline.","ko":"인쇄소가 마감을 늦춰 줘야 가능해요.","tone":"serious","blanks":["Only if","printer","extend the deadline"]}]}]',
     '기존 영어 원문',
@@ -616,6 +616,8 @@ click('add', async () => {
           new Set(lines.map((l) => l.speaker)).size < 2)
       )
         return toast('대화에는 서로 다른 화자 A와 B가 필요해요.')
+      if (meta.kind === '프레젠테이션' && new Set(lines.map((l) => l.speaker || 'A')).size > 1)
+        return toast('프레젠테이션은 한 명의 발표자로 구성해 주세요.')
       if (lines.length)
         newPacks.push({ id: uid(), title: p.title, lines, ...meta })
     }
@@ -898,7 +900,7 @@ if ('serviceWorker' in navigator)
   navigator.serviceWorker
     .register('./sw.js')
     .then(() => navigator.serviceWorker.ready)
-    .then(() => ($('offline').textContent = '오프라인 준비 완료 · v1.5'))
+    .then(() => ($('offline').textContent = '오프라인 준비 완료 · v1.6'))
     .catch(
       () =>
         ($('offline').textContent =
