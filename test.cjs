@@ -3,7 +3,11 @@ const { chromium } = require('playwright'),
 ;(async () => {
   const b = await chromium.launch({
     executablePath: process.env.CHROME || '/usr/bin/chromium',
-    args: ['--no-sandbox'],
+    args: [
+      '--no-sandbox',
+      '--use-fake-device-for-media-stream',
+      '--use-fake-ui-for-media-stream',
+    ],
   })
   try {
     const c = await b.newContext({ viewport: { width: 393, height: 850 } }),
@@ -62,6 +66,11 @@ const { chromium } = require('playwright'),
     await click('[data-task=listen]')
     await wait('sample.currentTime>.1')
     await click('nav button:nth-child(3)')
+    await click('#mic')
+    await wait("document.querySelector('#mic').textContent.includes('종료')")
+    await p.waitForTimeout(400)
+    await click('#mic')
+    await wait("!!document.querySelector('#recorded')")
     await p.fill('#answer', 'we move the')
     await click('#grade')
     await click('#bad')
@@ -70,6 +79,65 @@ const { chromium } = require('playwright'),
         'state.stats[state.marks[0].id].wrong===1&&!state.stats[state.marks[1].id]',
       ),
     )
+    assert(await ev('state.stats[state.marks[0].id].dueAt-Date.now()>890000'))
+    await click('[data-mode=due]')
+    assert(
+      await ev("document.querySelector('#listen+span').textContent==='1 / 1'"),
+    )
+    const target = await ev('excerpt(state.marks[1])')
+    let nAI = 0
+    await p.route(
+      'https://memory-app-pronunciation-test.memory-app-voice-test.workers.dev/**',
+      (r) =>
+        r.fulfill({
+          json: {
+            transcript: target,
+            assessment: {
+              accuracy: 42,
+              fluency: 55,
+              words: [
+                {
+                  word: 'test',
+                  accuracy: 42,
+                  phonemes: [{ symbol: 't', accuracy: 42 }],
+                },
+              ],
+            },
+          },
+        }),
+    )
+    await p.route('https://lively-wave-a149.tsta32.workers.dev/**', (r) => {
+      nAI++
+      return r.fulfill({
+        json: { choices: [{ message: { content: '응답 <test>' } }] },
+      })
+    })
+    await click('#onlineVoice')
+    await p.fill('#voiceCode', '0'.repeat(64))
+    await click('#mic')
+    await wait("document.querySelector('#mic').textContent.includes('종료')")
+    await p.waitForTimeout(400)
+    await click('#mic')
+    await wait(
+      "document.querySelector('#result').textContent.includes('정확도 42')",
+    )
+    await click('#askLoop')
+    assert.equal(nAI, 0)
+    await p.fill('#askText', '설명')
+    await click('#sendQuestion')
+    await wait(
+      "document.querySelector('#askHistory').textContent.includes('응답 <test>')",
+    )
+    assert.equal(nAI, 1)
+    await click('#close')
+    await click('#accept')
+    assert(
+      await ev(
+        "state.stats[state.marks[1].id].stage===1 && !document.querySelector('#grade')",
+      ),
+    )
+    await click('#full')
+    assert(await ev("!!document.querySelector('#grade')"))
     await click('nav button:nth-child(4)')
     await p.fill(
       '#paste',
@@ -114,6 +182,13 @@ const { chromium } = require('playwright'),
     await d.setInputFiles('#file', path)
     await d.waitForFunction(
       () => countClips() === 1 && state.marks.length === 3,
+    )
+    assert(
+      await d.evaluate(
+        () =>
+          state.stats[state.marks[1].id].history[0].ok &&
+          state.stats[state.marks[0].id].wrong === 1,
+      ),
     )
     assert.deepEqual(errors, [])
     console.log(
