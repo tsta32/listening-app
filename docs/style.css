@@ -591,3 +591,7 @@ mark {
 .lesson .demo {
   color: #a5bbd4;
 }
+
+.lesson .empty { color: #b5c2d2; }
+.samplePacks { margin-top: 16px; border-top: 1px solid #31475f; }
+.samplePacks > summary { padding: 16px 0; color: #a2bad5; cursor: pointer; }

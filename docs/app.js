@@ -177,7 +177,7 @@ const topics = [
   '구매·환불',
   '친구·약속',
 ]
-const formats = ['대화', '안내방송', '뉴스', '단문', '기타']
+const formats = ['대화', '프레젠테이션', '안내방송', '뉴스', '단문', '기타']
 const domains = ['업무', '일상', '기타']
 function describePack(p) {
   const demo = demos.includes(p),
@@ -202,13 +202,13 @@ function describePack(p) {
   const status = demo
     ? '기본 음원'
     : p.lines.every((l) => l.ready)
-      ? '생성 완료'
+      ? '음원 생성 완료'
       : p.lines.some((l) => l.ready)
-        ? '일부 생성'
-        : '미생성'
+        ? '음원 일부 생성'
+        : '음원 없음'
   return { kind, domain, topic, status }
 }
-let catalogFilter = { kind: '', domain: '', topic: '', status: '내 문제' }
+let catalogFilter = { kind: '', domain: '', topic: '', status: '' }
 function catalog() {
   const items = [...state.packs, ...demos].map((p) => ({
     p,
@@ -240,7 +240,7 @@ function catalog() {
     [
       'status',
       '음원',
-      ['내 문제', '생성 완료', '일부 생성', '미생성', '기본 음원'],
+      ['음원 생성 완료', '음원 일부 생성', '음원 없음'],
     ],
   ]
   sheet(
@@ -250,28 +250,22 @@ function catalog() {
       '</div><div id="catalogList"></div>',
   )
   function render() {
+    function row({ p, kind, domain, topic, status }) {
+      const ready = p.lines.filter((l) => l.ready).length
+      const play = ready > 0
+      const badge = status === '기본 음원' ? 'demo' : ready === 0 ? 'empty' :
+        ready === p.lines.length ? 'done' : 'waiting'
+      return `<div class="lesson"><button class="entry" data-pack="${items.findIndex((item) => item.p === p)}"><b class="${badge}">${status === '기본 음원' ? '샘플' : '음원 ' + ready + '/' + p.lines.length}</b>${esc(p.title)}<span>${[kind, domain, topic].filter(Boolean).map(esc).join(' · ')}${play ? '　▶' : ''}</span></button><details><summary>문장별 음원 상태</summary>${p.lines.map((l) => '<p><b class="' + (l.ready ? 'done' : 'waiting') + '">' + (l.ready ? (status === '기본 음원' ? '기본' : '생성 완료') : '음원 없음') + '</b> ' + esc([l.speaker, l.voice].filter(Boolean).join(' · ')) + ' ' + esc(l.en) + '</p>').join('')}</details></div>`
+    }
     const visible = items.filter((item) =>
-      Object.entries(catalogFilter).every(
-        ([k, v]) =>
-          !v ||
-          (k === 'status' && v === '내 문제'
-            ? item.status !== '기본 음원'
-            : item[k] === v),
-      ),
+      item.status !== '기본 음원' &&
+      Object.entries(catalogFilter).every(([key, value]) => !value || item[key] === value),
     )
+    const samples = items.filter((item) => item.status === '기본 음원')
     $('catalogList').innerHTML =
-      visible
-        .map(({ p, kind, domain, topic, status }) => {
-          const play = p.lines.some((l) => l.ready)
-          const badge =
-            status === '생성 완료'
-              ? 'done'
-              : status === '기본 음원'
-                ? 'demo'
-                : 'waiting'
-          return `<div class="lesson"><button class="entry" data-pack="${items.findIndex((item) => item.p === p)}"><b class="${badge}">${status}</b>${esc(p.title)}<span>${[kind, domain, topic].filter(Boolean).map(esc).join(' · ')}${play ? '　▶' : ''}</span></button><details><summary>문장별 음원 상태</summary>${p.lines.map((l) => '<p><b class="' + (l.ready ? 'done' : 'waiting') + '">' + (l.ready ? (status === '기본 음원' ? '기본' : '생성 완료') : '미생성') + '</b> ' + esc([l.speaker, l.voice].filter(Boolean).join(' · ')) + ' ' + esc(l.en) + '</p>').join('')}</details></div>`
-        })
-        .join('') || '<p>조건에 맞는 문제가 없어요. 다른 필터를 골라보세요.</p>'
+      (visible.map(row).join('') || '<p>조건에 맞는 문제가 없어요. 다른 필터를 골라보세요.</p>') +
+      (samples.length ? '<details class="samplePacks"><summary>기본 샘플 · ' +
+        samples.length + '문제</summary>' + samples.map(row).join('') + '</details>' : '')
   }
   for (const [key, , choices] of filters) {
     const el = $('pick-' + key)
