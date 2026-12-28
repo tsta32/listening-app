@@ -160,7 +160,7 @@ function estimate(line, clip) {
     t[0] = Math.min(first, (t.find((n) => n !== null) ?? len) * 0.45)
   if (end <= at + (words.length - prev) * 0.04) end = len
   t.push(end)
-  for (let a = 0; a < words.length; ) {
+  for (let a = 0; a < words.length;) {
     let b = a + 1
     while (t[b] === null) b++
     const sum = weights.slice(a, b).reduce((s, v) => s + v, 0)
@@ -388,19 +388,21 @@ click('stop', () => {
 })
 function output() {
   return [
-    '기존 목록에서 약점과 자주 놓친 표현을 분석해 새 고난도 업무·일상 영어를 10문장 작성해. 기존 문장을 반복하지 말고 자연스러운 축약을 써. 2~3문장씩 한 문제로 묶어. 아래 구조의 JSON 배열만 반환해. 한 줄에 영어 한 문장, 한국어 해석, Azure용 영어 감정 태그 한 단어(소문자)를 넣어. 영어 원문에는 태그를 넣지 마.',
-    '[{"title":"제목","lines":[{"en":"Sentence.","ko":"해석","tone":"skeptical"}]}]',
+    '기존 목록에서 약점과 자주 놓친 표현을 분석해 새 고난도 업무·일상 영어를 10문장 작성해. 기존 문장을 반복하지 말고 자연스러운 축약을 써. 2~3문장씩 한 문제로 묶어. 아래 구조의 JSON 배열만 반환해. 한 줄에 영어 한 문장, 한국어 해석, Azure용 영어 감정 태그 한 단어(소문자)를 넣어. 영어 원문에는 태그를 넣지 마. 모든 문장에 blank를 지정해. 중요한 구동사 하나를 우선하고 없으면 유용한 핵심 표현을 골라. 원문에서 띄어쓰기 단위로 연속된 표현을 그대로 복사해. 전체 문장은 금지하고 같은 표현이 두 번 나오지 않게 해.',
+    '[{"title":"제목","lines":[{"en":"Can we put off the meeting?","ko":"회의를 미룰 수 있을까요?","tone":"skeptical","blank":"put off"}]}]',
     '기존 영어 원문',
     ...allLines().map((l) => l.en),
     '약점 · 오답 횟수',
-    ...state.marks.map(
-      (m) =>
-        source(m).en +
-        ' | ' +
-        excerpt(m) +
-        ' | ' +
-        (state.stats[m.id]?.wrong || 0),
-    ),
+    ...state.marks
+      .concat(phraseCards().filter((m) => state.stats[m.id]?.wrong))
+      .map(
+        (m) =>
+          source(m).en +
+          ' | ' +
+          excerpt(m) +
+          ' | ' +
+          (state.stats[m.id]?.wrong || 0),
+      ),
   ].join('\n')
 }
 function download(name, blob) {
@@ -436,7 +438,8 @@ function validLine(l) {
       l.en.length <= 600 &&
       typeof l.ko === 'string' &&
       l.ko.length <= 1000 &&
-      /^[a-z_]{1,28}$/.test(l.tone),
+      /^[a-z_]{1,28}$/.test(l.tone) &&
+      (l.blank === undefined || !!locateBlank(l, l.blank)),
   )
 }
 click('add', async () => {
@@ -464,6 +467,13 @@ click('add', async () => {
           en: x.en.trim().replace(/\s+/g, ' '),
           ko: x.ko.trim(),
           tone: x.tone || 'serious',
+        }
+        if (x.blank !== undefined) {
+          if (!locateBlank(l, x.blank))
+            return toast(
+              '빈칸은 원문에 이어진 표현으로 지정하세요 · ' + l.en.slice(0, 35),
+            )
+          l.blank = x.blank.trim()
         }
         validLine(l)
         if (seen.has(norm(l.en))) continue
@@ -746,7 +756,7 @@ if ('serviceWorker' in navigator)
   navigator.serviceWorker
     .register('./sw.js')
     .then(() => navigator.serviceWorker.ready)
-    .then(() => ($('offline').textContent = '오프라인 준비 완료 · v1.2'))
+    .then(() => ($('offline').textContent = '오프라인 준비 완료 · v1.3'))
     .catch(
       () =>
         ($('offline').textContent =

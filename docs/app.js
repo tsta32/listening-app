@@ -569,7 +569,8 @@ const sample = new Audio()
 let sampleId,
   playingButton,
   serial = 0,
-  full = false,
+  full = true,
+  phraseMode = true,
   q = 0
 function stopSample() {
   serial++
@@ -583,6 +584,7 @@ function stopSample() {
 }
 sample.onended = stopSample
 function source(m) {
+  if (m.line) return m.line
   return library()
     .find((p) => p.id === m.pid)
     .lines.find((l) => l.id === m.lid)
@@ -672,6 +674,7 @@ function review() {
     const m = items[e.target.closest('article').dataset.index]
     if (task === 'listen') return listen(m, e.target)
     if (task === 'test') {
+      phraseMode = false
       full = !!m.full
       filterMode = 'all'
       q = state.marks
@@ -1144,18 +1147,98 @@ function recordAnswer(m, ok, time) {
   s.history = [{ time, ok }, ...(s.history || [])].slice(0, 20)
   save()
 }
+// Stable line IDs also cover previously saved packs without a blank field.
+const lessonBlanks = {
+  demo0: 'move the meeting',
+  demo1: 'revised schedule',
+  demo2: 'booked the conference room',
+  demo3: 'visitor pass',
+  demo4: 'by the end of',
+  demo5: 'Would you mind checking',
+  demo6: 'in twenty minutes',
+  demo7: 'waiting for',
+  demo8: 'walk me through',
+  demo9: 'go over',
+  hd0: 'pick up on',
+  hd1: 'get away with',
+  hd2: 'sign off on',
+  hd3: 'drop me off',
+  hd4: 'attributing the drop in overshoot to',
+  hd5: 'pushed back',
+  hd6: 'get off',
+  hd7: 'taken my share off',
+  hd8: 'shown up',
+  hd9: 'end up',
+}
+function locateBlank(line, phrase) {
+  if (typeof phrase !== 'string' || !phrase.trim()) return null
+  const words = tokens(line).map(norm),
+    target = phrase.trim().split(/\s+/).map(norm)
+  if (target.length >= words.length || target.some((w) => !w)) return null
+  const start = words.findIndex((_, i) =>
+    target.every((w, j) => words[i + j] === w),
+  )
+  return start < 0 ? null : { start, end: start + target.length - 1 }
+}
+function chooseBlank(line) {
+  const exact = locateBlank(line, line.blank || lessonBlanks[line.id])
+  if (exact) return exact
+  // Legacy personal sentences stay on-device.
+  const words = tokens(line).map(norm)
+  const text = words.join(' ')
+  const match = text.match(
+    /\b(?:[a-z]+ (?:me |him |her |it |them |us )?(?:up|out|back|off|down|over|away|through|along|around|ahead)(?: (?:with|on|to|of))?|(?:look|looking|looked) (?:into|after|forward to)|(?:run|ran|running) (?:into|out of)|(?:get|got|getting) (?:rid of|along with)|(?:deal|dealt|dealing) with|take care of|make sure|in charge of|as soon as|by the time)\b/g,
+  )
+  for (const phrase of match || []) {
+    const range = locateBlank(line, phrase)
+    if (range) return range
+  }
+  const key = words.reduce(
+    (best, w, i) => (w.length > words[best].length ? i : best),
+    0,
+  )
+  return { start: key, end: key }
+}
+function phraseCards() {
+  return [...state.packs, ...demos]
+    .flatMap((p) =>
+      p.lines.map((line) => {
+        const range = chooseBlank(line)
+        return {
+          id: 'phrase:' + line.id + ':' + range.start + ':' + range.end,
+          pid: p.id,
+          lid: line.id,
+          line,
+          ...range,
+        }
+      }),
+    )
+    .sort((a, b) => Number(!!b.line.ready) - Number(!!a.line.ready))
+}
+
 function quiz() {
   cancelVoice()
   stopSample()
   on('gap', !full)
   on('full', full)
-  const all = state.marks.filter((m) => !!m.full === full && m.start >= 0)
+  const cloze = full && phraseMode
+  const dictation = full && !phraseMode
+  const all = cloze
+    ? phraseCards()
+    : state.marks.filter((m) => !!m.full === full && m.start >= 0)
   const due = (m) => (state.stats[m.id]?.dueAt || 0) <= Date.now()
   const fav = (m) => state.stars.includes(m.id)
   const pool = all.filter(
     filterMode === 'due' ? due : filterMode === 'stars' ? fav : () => true,
   )
   $('question').innerHTML =
+    (full
+      ? '<div class="filters"><button id="phrase">핵심 표현 빈칸</button><button id="dictate">전체 받아쓰기</button></div><p class="info">' +
+        (cloze
+          ? '모든 문장 · 빈칸만 입력하세요.'
+          : '체크한 문장 · 문장 전체를 입력하세요.') +
+        '</p>'
+      : '') +
     '<div class="filters">' +
     ['전체 ' + all.length, '지금 복습 ' + all.filter(due).length, '★ 즐겨찾기']
       .map(
@@ -1168,6 +1251,17 @@ function quiz() {
       )
       .join('') +
     '</div><div id="paper"></div>'
+  if (full) {
+    on('phrase', cloze)
+    on('dictate', dictation)
+    for (const id of ['phrase', 'dictate'])
+      click(id, () => {
+        phraseMode = id === 'phrase'
+        filterMode = 'all'
+        q = 0
+        quiz()
+      })
+  }
   for (const b of $('question').querySelectorAll('[data-mode]')) {
     b.classList.toggle('on', b.dataset.mode === filterMode)
     b.onclick = () => {
@@ -1193,15 +1287,18 @@ function quiz() {
   const m = pool[q],
     line = source(m),
     s = state.stats[m.id],
-    expected = excerpt(m)
-  const prompt = full
+    expected = cloze
+      ? excerpt(m).replace(/^[^a-z0-9]+|[^a-z0-9]+$/gi, '')
+      : excerpt(m)
+  const prompt = dictation
     ? '문장 전체를 받아쓰세요.'
     : tokens(line)
         .map((w, j) =>
           j < m.start || j > m.end
             ? esc(w)
             : j === m.start
-              ? '<mark class="blank">빈칸</mark>'
+              ? '<mark class="blank">빈칸</mark>' +
+                esc(tokens(line)[m.end].match(/[.,!?;:]+$/)?.[0] || '')
               : '',
         )
         .filter(Boolean)
@@ -1211,9 +1308,16 @@ function quiz() {
  <details class="info"><summary>오답 ${s?.wrong || 0}회 · ${dueLabel(s)}</summary>총 ${s?.total || 0}회 · 최근 20회 표시
  ${(s?.history || []).map((h) => '<div>' + new Date(h.time).toLocaleString('ko-KR') + ' · ' + (h.ok ? '정답' : '오답') + '</div>').join('')}</details>
  <div class="english">${prompt}</div>
- <div id="entry"><textarea id="answer" rows="2" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" placeholder="${full ? '문장 전체' : '빈칸에 들어갈 표현'} 입력"></textarea>
- <div class="row"><button id="mic">말하기</button><button class="blue" id="grade">정답 확인</button></div><button id="discard" hidden>취소</button><fieldset id="voiceOptions" class="info" style="border:none;padding:0;min-width:0"><label><input type="checkbox" id="onlineVoice" ${voiceEnabled ? 'checked' : ''}> 음성 인식 · 발음 평가</label><br>켠 상태로 말하면 메모리앱 음성 키로 녹음과 정답을 Azure에 전송해요. 31일 4시간 공유<input hidden type="password" autocomplete="off" id="voiceCode" placeholder="메모리앱 음성 전용 키"></fieldset></div><div id="take"></div>
+ <div id="entry"><textarea id="answer" rows="2" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" placeholder="${dictation ? '문장 전체' : '빈칸에 들어갈 표현'} 입력"></textarea>
+ <div class="row"><button id="mic">말하기</button><button class="blue" id="grade">${cloze ? '제출' : '정답 확인'}</button></div><button id="discard" hidden>취소</button><fieldset id="voiceOptions" class="info" style="border:none;padding:0;min-width:0"><label><input type="checkbox" id="onlineVoice" ${voiceEnabled ? 'checked' : ''}> 음성 인식 · 발음 평가</label><br>켠 상태로 말하면 메모리앱 음성 키로 녹음과 정답을 Azure에 전송해요. 31일 4시간 공유<input hidden type="password" autocomplete="off" id="voiceCode" placeholder="메모리앱 음성 전용 키"></fieldset></div><div id="take"></div>
  <div id="result"></div>`
+  if (cloze && !line.ready) {
+    $('listen').hidden = true
+    $('listen').insertAdjacentHTML(
+      'afterend',
+      '<span class="info">음원 생성 전 · 글로 풀기</span>',
+    )
+  }
   click('qStar', (e) => {
     star(m)
     e.target.textContent = fav(m) ? '★' : '☆'
@@ -1266,11 +1370,14 @@ function quiz() {
 }
 click('gap', () => {
   full = false
+  filterMode = 'all'
   q = 0
   quiz()
 })
 click('full', () => {
   full = true
+  phraseMode = true
+  filterMode = 'all'
   q = 0
   quiz()
 })
