@@ -655,9 +655,13 @@ function review() {
           (state.stars.includes(m.id) ? '★' : '☆') +
           '</button></div><div class="english">' +
           line +
-          '</div><div class="row"><button data-task="open">연습에서 보기</button><button data-task="remove">' +
+          '</div><p class="info">' +
+          dueLabel(state.stats[m.id]) +
+          '</p><div class="row">' +
+          (m.start >= 0 ? '<button data-task="test">시험</button>' : '') +
+          '<button data-task="open">연습에서 보기</button><button data-task="remove">' +
           (m.full ? '체크 해제' : '구간 삭제') +
-          '</button></div></article>'
+          '</button></div><button data-task="ask" style="margin-top:10px">AI 질문 · 이력</button></article>'
         )
       })
       .join('') ||
@@ -667,6 +671,15 @@ function review() {
     if (!task) return
     const m = items[e.target.closest('article').dataset.index]
     if (task === 'listen') return listen(m, e.target)
+    if (task === 'test') {
+      full = !!m.full
+      filterMode = 'all'
+      q = state.marks
+        .filter((x) => !!x.full === full && x.start >= 0)
+        .indexOf(m)
+      return go(2)
+    }
+    if (task === 'ask') return askLoop(m)
     if (task === 'star') star(m)
     if (
       task === 'remove' &&
@@ -697,66 +710,557 @@ function review() {
     review()
   }),
 )
+const intervals = [1, 3, 7, 15, 30, 60, 120, 240, 360]
+let filterMode = 'all'
+const recordSpeech = (function (root) {
+  const seconds = 20,
+    sampleRate = 16000
+  function wav(samples) {
+    const buffer = new ArrayBuffer(44 + samples.length * 2)
+    const view = new DataView(buffer)
+    function label(offset, text) {
+      for (let i = 0; i < text.length; i++)
+        view.setUint8(offset + i, text.charCodeAt(i))
+    }
+    label(0, 'RIFF')
+    view.setUint32(4, buffer.byteLength - 8, true)
+    label(8, 'WAVE')
+    label(12, 'fmt ')
+    view.setUint32(16, 16, true)
+    view.setUint16(20, 1, true)
+    view.setUint16(22, 1, true)
+    view.setUint32(24, sampleRate, true)
+    view.setUint32(28, sampleRate * 2, true)
+    view.setUint16(32, 2, true)
+    view.setUint16(34, 16, true)
+    label(36, 'data')
+    view.setUint32(40, samples.length * 2, true)
+    samples.forEach((sample, i) => {
+      const clipped = Math.max(-1, Math.min(1, sample))
+      view.setInt16(44 + i * 2, clipped * (clipped < 0 ? 32768 : 32767), true)
+    })
+    return new Blob([buffer], { type: 'audio/wav' })
+  }
+
+  function capture(signal, onLimit) {
+    const Audio = root.AudioContext || root.webkitAudioContext
+    const Offline = root.OfflineAudioContext || root.webkitOfflineAudioContext
+    const context = new Audio()
+    let stream,
+      source,
+      processor,
+      chunks = [],
+      length = 0,
+      closed = false
+    function close() {
+      if (closed) return
+      closed = true
+      if (processor) {
+        processor.onaudioprocess = null
+        processor.disconnect()
+      }
+      source?.disconnect()
+      stream?.getTracks().forEach((track) => track.stop())
+      context.close().catch(() => {})
+    }
+    signal.addEventListener(
+      'abort',
+      () => {
+        chunks = []
+        close()
+      },
+      { once: true },
+    )
+    const ready = context.resume()
+    // Microphone permission and AudioContext activation both start in the button gesture.
+    return Promise.all([
+      ready,
+      navigator.mediaDevices
+        .getUserMedia({ audio: { channelCount: 1 } })
+        .then((value) => {
+          stream = value
+          if (signal.aborted || closed)
+            stream.getTracks().forEach((track) => track.stop())
+        }),
+    ])
+      .then(() => {
+        if (signal.aborted) throw new DOMException('Cancelled', 'AbortError')
+        source = context.createMediaStreamSource(stream)
+        processor = context.createScriptProcessor(2048, 1, 1)
+        processor.onaudioprocess = (event) => {
+          const data = event.inputBuffer.getChannelData(0)
+          const count = Math.min(
+            data.length,
+            context.sampleRate * seconds - length,
+          )
+          if (count > 0) {
+            chunks.push(data.slice(0, count))
+            length += count
+          }
+          if (length >= context.sampleRate * seconds) onLimit()
+        }
+        source.connect(processor)
+        processor.connect(context.destination)
+        return async () => {
+          close()
+          if (!length || signal.aborted) throw Error('empty')
+          const inputRate = context.sampleRate
+          const samples = new Float32Array(length)
+          let offset = 0
+          for (const chunk of chunks) {
+            samples.set(chunk, offset)
+            offset += chunk.length
+          }
+          chunks = []
+          const outputLength = Math.floor((length * sampleRate) / inputRate)
+          if (!outputLength) throw Error('empty')
+          if (inputRate === sampleRate) return wav(samples)
+          try {
+            const offline = new Offline(1, outputLength, sampleRate)
+            const buffer = offline.createBuffer(1, length, inputRate)
+            buffer.getChannelData(0).set(samples)
+            const node = offline.createBufferSource()
+            node.buffer = buffer
+            node.connect(offline.destination)
+            node.start()
+            return wav((await offline.startRendering()).getChannelData(0))
+          } catch {
+            // Some mobile audio engines reject an offline context at 16 kHz.
+            const output = new Float32Array(outputLength),
+              ratio = inputRate / sampleRate
+            for (let i = 0; i < output.length; i++) {
+              const begin = i * ratio,
+                end = (i + 1) * ratio
+              let total = 0
+              for (
+                let j = Math.floor(begin);
+                j < Math.ceil(end) && j < samples.length;
+                j++
+              ) {
+                total +=
+                  samples[j] * (Math.min(end, j + 1) - Math.max(begin, j))
+              }
+              output[i] = total / ratio
+            }
+            return wav(output)
+          }
+        }
+      })
+      .catch((error) => {
+        close()
+        throw error
+      })
+  }
+
+  return capture
+})(window)
+let startMic, recordingURL, recordingController, recordingTimer
+function stopRecording() {
+  clearTimeout(recordingTimer)
+  recordingController?.abort()
+  recordingController = null
+  if ($('mic')) {
+    $('mic').disabled = false
+    $('mic').onclick = startMic
+    $('voiceOptions').disabled = false
+    $('mic').textContent = '말하기'
+    $('discard').hidden = true
+    $('grade').disabled = false
+    $('listen').disabled = false
+  }
+}
+function cancelVoice() {
+  stopRecording()
+  if (recordingURL) {
+    $('recorded')?.pause()
+    URL.revokeObjectURL(recordingURL)
+    recordingURL = null
+  }
+}
+window.addEventListener('pagehide', cancelVoice)
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) {
+    stopRecording()
+    $('recorded')?.pause()
+  }
+})
+const voiceHost =
+  'https://memory-app-pronunciation-test.memory-app-voice-test.workers.dev'
+let voiceToken = '',
+  nextVoice = 0,
+  asking = false
+function enableVoice() {
+  const enabled = $('onlineVoice').checked
+  voiceToken = ''
+  if (enabled) {
+    try {
+      voiceToken =
+        localStorage.getItem('memory-app.voice-token:' + voiceHost) || ''
+    } catch {}
+  }
+  $('voiceCode').hidden = !enabled || !!voiceToken
+  if (!$('voiceCode').hidden) $('voiceCode').focus()
+  else $('voiceCode').value = ''
+}
+function scoresFor(a, transcript, seconds) {
+  const points = (n) => (Number.isFinite(n) ? Math.round(n) : '—')
+  const words = (Array.isArray(a?.words) ? a.words : [])
+    .map(
+      (w) =>
+        `<div><strong style="color:${Number.isFinite(w.accuracy) && w.accuracy < 70 ? '#ff9f97' : '#b9dcff'}">${esc(w.word)} ${points(w.accuracy)}</strong> <small>${(w.phonemes || []).map((p) => esc(p.symbol) + ' ' + points(p.accuracy)).join(' · ')}</small></div>`,
+    )
+    .join('')
+  return `<div class="info">${a ? '발음 정확도 ' + points(a.accuracy) + ' · 유창성 ' + points(a.fluency) : '발음 점수 미제공'}</div>${words}<details class="info"><summary>말하기 속도</summary>약 ${Math.round((transcript.trim().split(/\s+/).length * 60) / seconds)} WPM · 녹음 시간 기준, 쉼 포함</details><button id="retrySpeech">기록 없이 다시 답하기</button>`
+}
+async function assess(blob, ctl, token, grade, expected) {
+  const signal = ctl.signal
+  $('mic').disabled = true
+  $('mic').textContent = '인식 중…'
+  const note = $('take').querySelector('p')
+  note.textContent = '음성 인식과 발음 평가 중…'
+  nextVoice = Date.now() + 1000
+  const timer = setTimeout(() => {
+    if (!signal.aborted) {
+      note.textContent = '25초 초과 · 다시 시도하거나 직접 판정하세요.'
+      stopRecording()
+    }
+  }, 25000)
+  try {
+    const res = await fetch(voiceHost + '/assess', {
+      method: 'POST',
+      redirect: 'error',
+      cache: 'no-store',
+      credentials: 'omit',
+      signal,
+      headers: {
+        Authorization: 'Bearer ' + token,
+        'Content-Type': 'audio/wav',
+        'X-Pronunciation-Reference': encodeURIComponent(expected),
+      },
+      body: blob,
+    })
+    const data = await res.json().catch(() => null)
+    if (signal.aborted) return
+    if (res.status === 429)
+      nextVoice =
+        Date.now() +
+        1000 * Math.max(1, Number(res.headers.get('Retry-After')) || 1)
+    if (res.status === 401) {
+      voiceToken = ''
+      $('voiceCode').hidden = false
+    }
+    if (
+      !res.ok ||
+      typeof data?.transcript !== 'string' ||
+      !data.transcript.trim()
+    ) {
+      note.textContent =
+        (res.status === 401
+          ? '음성 전용 키를 확인하세요.'
+          : res.status === 429
+            ? '음성 사용 한도 또는 요청 간격을 확인하세요.'
+            : '인식 실패 (' + res.status + ')') +
+        ' · 기록하지 않았어요. 재시도하거나 직접 판정하세요.'
+      return
+    }
+    voiceToken = token
+    note.textContent = '내 녹음 · 발음 점수는 정답 판정에 반영되지 않아요.'
+    $('answer').value = data.transcript
+    let html = ''
+    try {
+      html = scoresFor(
+        data.assessment,
+        data.transcript,
+        (blob.size - 44) / 32000,
+      )
+    } catch {}
+    grade(html)
+    if ($('retrySpeech')) click('retrySpeech', quiz)
+  } catch {
+    if (!signal.aborted)
+      note.textContent = '음성 서버 연결 실패 · 재시도하거나 직접 판정하세요.'
+  } finally {
+    clearTimeout(timer)
+  }
+}
+function askLoop(m) {
+  const history = () =>
+    (state.stats[m.id]?.questions || [])
+      .map(
+        (h) =>
+          '<article><strong>' +
+          esc(h.q) +
+          '</strong><p style="white-space:pre-wrap">' +
+          esc(h.a) +
+          '</p></article>',
+      )
+      .join('') || '<p>아직 질문이 없어요.</p>'
+  sheet(
+    'AI 질문 · 이력',
+    `<div style="overflow-wrap:anywhere"><p>${esc(source(m).en)}</p><mark>${esc(excerpt(m))}</mark><textarea id="askText" maxlength="500" rows="3" placeholder="여기서 어떤 소리가 줄어들어?"></textarea><p class="info" id="askStatus">문장·선택 범위·질문을 메모리앱 서버를 통해 OpenAI에 전송해요. 최근 20건은 기기와 백업에 남아요.</p><button class="blue" id="sendQuestion">유료 질문 보내기</button><div id="askHistory">${history()}</div></div>`,
+  )
+  click('sendQuestion', async () => {
+    const input = $('askText'),
+      button = $('sendQuestion'),
+      status = $('askStatus'),
+      list = $('askHistory'),
+      question = input.value.trim()
+    if (asking) return toast('이전 질문에 답변 중이에요.')
+    if (!question) return input.focus()
+    asking = button.disabled = input.disabled = true
+    status.textContent = '답변 요청 중… 닫아도 요청은 계속돼요.'
+    const ctl = new AbortController(),
+      timer = setTimeout(() => ctl.abort(), 40000)
+    try {
+      const res = await fetch('https://lively-wave-a149.tsta32.workers.dev/', {
+        method: 'POST',
+        credentials: 'omit',
+        redirect: 'error',
+        signal: ctl.signal,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          model: 'gpt-4o-mini',
+          max_tokens: 550,
+          messages: [
+            {
+              role: 'system',
+              content:
+                '영어 듣기 튜터로 한국어로 간결하게 답해. 실제 음원은 제공되지 않으니 발음은 예상으로 설명해.',
+            },
+            {
+              role: 'user',
+              content: JSON.stringify({
+                sentence: source(m).en,
+                selection: excerpt(m),
+                question,
+              }),
+            },
+          ],
+        }),
+      })
+      const data = await res.json()
+      const a = data.content?.[0]?.text ?? data.choices?.[0]?.message?.content
+      if (!res.ok || typeof a !== 'string' || !a.trim()) throw Error()
+      const s = (state.stats[m.id] ??= { wrong: 0, total: 0 })
+      s.questions = [{ q: question, a }, ...(s.questions || [])].slice(0, 20)
+      list.innerHTML = history()
+      input.value = ''
+      status.textContent = '답변 도착 · 새 질문도 전송 시 과금돼요.'
+      await save()
+    } catch {
+      status.textContent =
+        '요청 또는 저장 실패 · 이미 전송된 요청은 과금될 수 있어요.'
+    } finally {
+      clearTimeout(timer)
+      asking = button.disabled = input.disabled = false
+    }
+  })
+}
+
+async function record(grade, expected) {
+  const online = $('onlineVoice').checked
+  const token = online ? voiceToken || $('voiceCode').value.trim() : ''
+  if (online && !/^[0-9a-f]{64}$/.test(token)) {
+    $('voiceCode').hidden = false
+    $('voiceCode').focus()
+    return toast('메모리앱 음성 전용 키 64자리를 입력하세요.')
+  }
+  if (online && Date.now() < nextVoice)
+    return toast(
+      Math.ceil((nextVoice - Date.now()) / 1000) + '초 후 다시 시도하세요.',
+    )
+  stopSample()
+  cancelVoice()
+  $('voiceOptions').disabled = true
+  $('take').innerHTML = ''
+  const ctl = (recordingController = new AbortController())
+  const live = () => !ctl.signal.aborted
+  $('mic').disabled = $('grade').disabled = $('listen').disabled = true
+  $('discard').hidden = false
+  $('mic').textContent = '마이크 준비 중'
+  let stop,
+    finishing = false
+  async function finish() {
+    if (!live() || finishing || !stop) return
+    finishing = true
+    try {
+      const blob = await stop()
+      if (!live()) return
+      recordingURL = URL.createObjectURL(blob)
+      $('take').innerHTML =
+        '<audio id="recorded" controls></audio><p class="info">내 녹음 · 정답 확인 후 직접 판정하세요.</p>'
+      $('recorded').src = recordingURL
+      $('recorded').onplay = stopSample
+      clearTimeout(recordingTimer)
+      if (online) await assess(blob, ctl, token, grade, expected)
+    } catch {
+      if (live()) toast('녹음이 너무 짧아요. 다시 말해주세요.')
+    } finally {
+      if (live()) stopRecording()
+    }
+  }
+  try {
+    stop = await recordSpeech(ctl.signal, finish)
+    if (!live()) return
+    $('mic').disabled = false
+    $('mic').textContent = '녹음 종료 · 20초 이내'
+    $('mic').onclick = finish
+    recordingTimer = setTimeout(finish, 20000)
+  } catch {
+    if (live()) {
+      stopRecording()
+      toast('마이크 권한을 확인해 주세요.')
+    }
+  }
+}
+
+function dueLabel(s) {
+  if (!s?.dueAt) return '미학습'
+  return (
+    (s.stage || 0) +
+    '단계 · ' +
+    (s.dueAt <= Date.now()
+      ? '복습 가능'
+      : new Date(s.dueAt).toLocaleString('ko-KR', {
+          month: 'numeric',
+          day: 'numeric',
+          hour: '2-digit',
+          minute: '2-digit',
+        }))
+  )
+}
+function recordAnswer(m, ok, time) {
+  const s = (state.stats[m.id] ??= { wrong: 0, total: 0 })
+  s.total++
+  if (!ok) {
+    s.wrong++
+    s.stage = 0
+    s.dueAt = time + 900000
+  } else if (!s.dueAt || s.dueAt <= time) {
+    s.stage = Math.min(9, (s.stage || 0) + 1)
+    s.dueAt = time + intervals[s.stage - 1] * 86400000
+  }
+  s.history = [{ time, ok }, ...(s.history || [])].slice(0, 20)
+  save()
+}
 function quiz() {
+  cancelVoice()
   stopSample()
   on('gap', !full)
   on('full', full)
-  const pool = state.marks.filter((m) => !!m.full === full && m.start >= 0)
+  const all = state.marks.filter((m) => !!m.full === full && m.start >= 0)
+  const due = (m) => (state.stats[m.id]?.dueAt || 0) <= Date.now()
+  const fav = (m) => state.stars.includes(m.id)
+  const pool = all.filter(
+    filterMode === 'due' ? due : filterMode === 'stars' ? fav : () => true,
+  )
+  $('question').innerHTML =
+    '<div class="filters">' +
+    ['전체 ' + all.length, '지금 복습 ' + all.filter(due).length, '★ 즐겨찾기']
+      .map(
+        (label, i) =>
+          '<button data-mode="' +
+          ['all', 'due', 'stars'][i] +
+          '">' +
+          label +
+          '</button>',
+      )
+      .join('') +
+    '</div><div id="paper"></div>'
+  for (const b of $('question').querySelectorAll('[data-mode]')) {
+    b.classList.toggle('on', b.dataset.mode === filterMode)
+    b.onclick = () => {
+      filterMode = b.dataset.mode
+      q = 0
+      quiz()
+    }
+  }
   if (!pool.length) {
-    $('question').innerHTML =
+    $('paper').innerHTML =
       '<p>' +
-      (full ? '체크한 문장' : '단어 위치가 있는 약점 구간') +
-      '이 없어요.</p>'
+      (!all.length
+        ? full
+          ? '체크한 문장이 없어요.'
+          : '단어를 지정한 구간이 없어요.'
+        : filterMode === 'due'
+          ? '지금 복습할 항목을 모두 마쳤어요.'
+          : '즐겨찾기가 없어요.') +
+      '</p>'
     return
   }
   q %= pool.length
   const m = pool[q],
     line = source(m),
-    words = tokens(line)
-  $('question').innerHTML =
-    '<div class="row"><button class="blue" id="listen">▶ 듣기</button><span>' +
-    (q + 1) +
-    ' / ' +
-    pool.length +
-    '</span></div><div class="english">' +
-    (full
-      ? '문장 전체를 받아쓰세요.'
-      : words
-          .map((w, j) =>
-            j < m.start || j > m.end
-              ? esc(w)
-              : '＿'.repeat(Math.min(6, w.length)),
-          )
-          .join(' ')) +
-    '</div><input id="answer" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" placeholder="영어로 입력"><div class="actions"><button id="grade">정답 확인</button></div><div id="result"></div>'
-  click('listen', (e) => listen(m, e.target, true))
+    s = state.stats[m.id],
+    expected = excerpt(m)
+  const prompt = full
+    ? '문장 전체를 받아쓰세요.'
+    : tokens(line)
+        .map((w, j) =>
+          j < m.start || j > m.end
+            ? esc(w)
+            : j === m.start
+              ? '<mark class="blank">빈칸</mark>'
+              : '',
+        )
+        .filter(Boolean)
+        .join(' ')
+  $('paper').innerHTML = `
+ <div class="row"><button class="blue" id="listen">▶ 문장 듣기</button><span>${q + 1} / ${pool.length}</span><button id="qStar" aria-label="즐겨찾기">${fav(m) ? '★' : '☆'}</button></div>
+ <details class="info"><summary>오답 ${s?.wrong || 0}회 · ${dueLabel(s)}</summary>총 ${s?.total || 0}회 · 최근 20회 표시
+ ${(s?.history || []).map((h) => '<div>' + new Date(h.time).toLocaleString('ko-KR') + ' · ' + (h.ok ? '정답' : '오답') + '</div>').join('')}</details>
+ <div class="english">${prompt}</div>
+ <div id="entry"><textarea id="answer" rows="2" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" placeholder="${full ? '문장 전체' : '빈칸에 들어갈 표현'} 입력"></textarea>
+ <div class="row"><button id="mic">말하기</button><button class="blue" id="grade">정답 확인</button></div><button id="discard" hidden>취소</button><fieldset id="voiceOptions" class="info" style="border:none;padding:0;min-width:0"><label><input type="checkbox" id="onlineVoice" ${voiceToken ? 'checked' : ''}> 음성 인식 · 발음 평가</label><br>켜면 메모리앱 음성 키로 녹음과 정답을 Azure에 전송해요. 31일 4시간 공유<input hidden type="password" autocomplete="off" id="voiceCode" placeholder="메모리앱 음성 전용 키"></fieldset></div><div id="take"></div>
+ <div id="result"></div>`
+  click('qStar', (e) => {
+    star(m)
+    e.target.textContent = fav(m) ? '★' : '☆'
+  })
+  startMic = () => record(grade, expected)
+  click('mic', startMic)
+  $('onlineVoice').onchange = enableVoice
+  click('discard', stopRecording)
+  click('listen', (e) => {
+    $('recorded')?.pause()
+    listen(m, e.target, true)
+  })
   $('answer').onkeydown = (e) => {
-    if (e.key === 'Enter') $('grade').click()
+    if (e.key === 'Enter' && !e.isComposing) {
+      e.preventDefault()
+      $('grade').click()
+    }
   }
-  click('grade', () => {
-    const pass = norm($('answer').value) === norm(excerpt(m))
-    $('answer').disabled = true
-    $('grade').disabled = true
-    $('result').innerHTML =
-      '<h2>' +
-      (pass ? '정답' : '답변 확인') +
-      '</h2><div class="english">' +
-      esc(excerpt(m)) +
-      '</div><p>' +
-      esc(line.ko) +
-      '</p><div class="row"><button class="good" id="good">정답</button><button class="bad" id="bad">오답</button></div><button id="accept" class="blue" style="margin-top:10px;width:100%">판정대로 기록하고 다음</button>'
+  click('grade', () => grade())
+  function grade(scores = '') {
+    const answer = $('answer').value.trim()
+    const pass = !!norm(answer) && norm(answer) === norm(expected)
+    $('entry').hidden = true
+    $('result').innerHTML = `
+ <h2>${pass ? '정답' : answer ? '답변 불일치' : '수동 판정'}</h2>
+ <div class="info">내 답변</div><div class="english">${esc(answer || (recordingURL ? '내 녹음 듣기' : '미입력'))}</div>
+ <div class="info">정답</div><div class="english solution">${esc(expected)}</div>
+ <p>${esc(line.ko)}</p>${scores}
+ <button class="blue" id="accept" ${!answer ? 'hidden' : ''}>${pass ? '정답' : '오답'}으로 기록하고 다음</button>
+ <div class="info">직접 판정</div><div class="row"><button class="good" id="good">정답</button><button class="bad" id="bad">오답</button></div>`
+    $('result').insertAdjacentHTML(
+      'beforeend',
+      '<button id="askLoop" style="margin-top:12px">AI 질문 · 이력</button>',
+    )
+    click('askLoop', () => askLoop(m))
+    let recorded = false
     function commit(ok) {
-      const stats = (state.stats[m.id] ??= { wrong: 0, total: 0 })
-      stats.total++
-      if (!ok) stats.wrong++
-      save()
-      q++
+      if (recorded) return
+      recorded = true
+      recordAnswer(m, ok, Date.now())
+      if (filterMode !== 'due' && (filterMode !== 'stars' || fav(m))) q++
       quiz()
+      window.scrollTo(0, 0)
     }
     click('accept', () => commit(pass))
     click('good', () => commit(true))
     click('bad', () => commit(false))
-  })
+  }
 }
 click('gap', () => {
   full = false
@@ -776,6 +1280,7 @@ function go(n) {
     reset()
   }
   stopSample()
+  cancelVoice()
   page = n
   tabs.forEach((s, i) => {
     $(s).hidden = i !== n

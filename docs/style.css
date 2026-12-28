@@ -470,3 +470,50 @@ mark {
     font-size: 16px;
   }
 }
+.filters {
+  display: flex;
+  gap: 5px;
+  margin-bottom: 18px;
+}
+.filters button {
+  flex: auto;
+  font-size: 13px;
+  padding: 9px 3px;
+}
+#question #qStar {
+  flex: 0 0 48px;
+  color: #ffda75;
+}
+#paper .info {
+  margin: 12px 0;
+  line-height: 1.6;
+}
+#paper .english {
+  font-size: 21px;
+}
+#paper .blank {
+  display: inline-block;
+  border-bottom: 2px solid #61b1ff;
+  color: #97cdff;
+  background: #16365b;
+  text-align: center;
+  min-width: 78px;
+  font-size: 16px;
+}
+#paper .solution {
+  color: #a8e6bd;
+  font-weight: 700;
+}
+#answer {
+  font-size: 20px;
+  min-height: 84px;
+  margin: 0 0 10px;
+}
+#accept {
+  width: 100%;
+  padding: 16px;
+}
+#recorded {
+  width: 100%;
+  margin-top: 12px;
+}

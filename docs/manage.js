@@ -8,7 +8,7 @@ const countClips = () =>
   state.packs.flatMap((p) => p.lines).filter((x) => x.ready).length
 const opt = document.createElement('label')
 opt.innerHTML =
-  '<input type="checkbox" id="continueApprox"> 단어 시점이 없어도 추정 위치로 일괄 생성 계속'
+  '<input type="checkbox" id="continueApprox"> 단어 시점이 90% 미만이어도 추정 위치로 일괄 생성 계속'
 opt.style.cssText =
   'display:block;margin-top:14px;font-size:13px;line-height:1.6'
 $('batch').parentElement.after(opt)
@@ -309,7 +309,11 @@ async function generate(batch) {
         ' Omni로 ' +
         work.length +
         '문장을 생성할까요? Azure 사용료가 발생해요.' +
-        (allowApprox ? ' 단어 위치가 추정값이어도 계속 생성합니다.' : ''),
+        (allowApprox
+          ? ' 단어 위치가 추정값이어도 계속 생성합니다.'
+          : batch
+            ? ' 단어 시점이 90% 이상 일치하면 계속 생성합니다.'
+            : ''),
     )
   )
     return
@@ -325,7 +329,11 @@ async function generate(batch) {
       await storeClip(x, clip)
       updateManage()
       if (!clip.t) estimated++
-      if (!clip.t && !allowApprox) {
+      if (
+        !clip.t &&
+        !allowApprox &&
+        (!batch || (clip.anchors?.length || 0) * 10 < tokens(x).length * 9)
+      ) {
         statusMsg(
           '음원 저장 완료 · ' +
             (clip.eventCount
@@ -670,7 +678,26 @@ async function restore(file) {
           known.has(m.lid),
       )
     for (const v of Object.values(data.stats))
-      check(Number.isSafeInteger(v.wrong) && Number.isSafeInteger(v.total))
+      check(
+        Number.isSafeInteger(v.wrong) &&
+          Number.isSafeInteger(v.total) &&
+          (v.stage == null ||
+            (Number.isInteger(v.stage) && v.stage >= 0 && v.stage <= 9)) &&
+          (v.dueAt == null || Number.isSafeInteger(v.dueAt)) &&
+          (v.questions == null ||
+            (Array.isArray(v.questions) &&
+              v.questions.length <= 20 &&
+              v.questions.every(
+                (h) => typeof h.q === 'string' && typeof h.a === 'string',
+              ))) &&
+          (v.history == null ||
+            (Array.isArray(v.history) &&
+              v.history.length <= 20 &&
+              v.history.every(
+                (h) =>
+                  Number.isSafeInteger(h.time) && typeof h.ok === 'boolean',
+              ))),
+      )
     if (
       !confirm('백업의 새 문장과 복습 기록을 합칠까요? 현재 기록은 유지합니다.')
     )
@@ -719,7 +746,7 @@ if ('serviceWorker' in navigator)
   navigator.serviceWorker
     .register('./sw.js')
     .then(() => navigator.serviceWorker.ready)
-    .then(() => ($('offline').textContent = '오프라인 준비 완료 · v1.1'))
+    .then(() => ($('offline').textContent = '오프라인 준비 완료 · v1.2'))
     .catch(
       () =>
         ($('offline').textContent =
