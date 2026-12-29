@@ -93,6 +93,7 @@ const { chromium } = require('playwright'),
     await click('[data-task=listen]')
     await wait('sample.currentTime>.1')
     await click('nav button:nth-child(3)')
+    await click('#gap')
     assert(await p.isChecked('#onlineVoice'))
     await click('#onlineVoice')
     await click('#mic')
@@ -100,9 +101,7 @@ const { chromium } = require('playwright'),
     await p.waitForTimeout(400)
     await click('#mic')
     await wait("!!document.querySelector('#recorded')")
-    const blanks = p.locator('#paper .part')
-    assert((await blanks.count()) > 0)
-    for (const field of await blanks.all()) await field.fill('incorrect')
+    await p.fill('#answer', 'we move the')
     await click('#grade')
     await click('#bad')
     assert(
