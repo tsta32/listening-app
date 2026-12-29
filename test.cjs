@@ -100,7 +100,9 @@ const { chromium } = require('playwright'),
     await p.waitForTimeout(400)
     await click('#mic')
     await wait("!!document.querySelector('#recorded')")
-    await p.fill('#answer', 'we move the')
+    const blanks = p.locator('#paper .part')
+    assert((await blanks.count()) > 0)
+    for (const field of await blanks.all()) await field.fill('incorrect')
     await click('#grade')
     await click('#bad')
     assert(
