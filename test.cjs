@@ -31,6 +31,33 @@ const { chromium } = require('playwright'),
     await p.goto('http://127.0.0.1:8174/')
     await wait('ready')
     await p.screenshot({ path: '/tmp/loop-initial.png' })
+    // Transfer requests are entirely mocked. No real token or user data.
+    let transferTries=0,transferIds=[]
+    await p.route('https://toeic-cloud-sync.tsta32.workers.dev/reading/send',async route=>{
+      const data=route.request().postDataJSON()
+      transferIds.push(data.id);transferTries++
+      assert.deepEqual(Object.keys(data.items[0]).sort(),['at','expression','id','source'])
+      await route.fulfill({status:transferTries===1?503:201,contentType:'application/json',headers:{'Access-Control-Allow-Origin':'*'},body:JSON.stringify({id:data.id})})
+    })
+    await ev("io('reading-transfer-token','rv1.'+'a'.repeat(64))")
+    await click('#readingSelect')
+    await click('#w0-1')
+    await click('#readingPhrase')
+    await click('#w0-3')
+    await click('#w0-4')
+    assert.equal(await ev('readingSelection.length'),2)
+    assert.equal(await ev('!!range'),false)
+    await click('#readingSend')
+    await click('#readingConfirm')
+    await wait('!readingBusy&&readingData().pending.length===1')
+    assert.equal(await ev('readingSelection.length'),2)
+    await click('#readingConfirm')
+    await wait('!readingBusy&&readingData().sent.length===1')
+    assert.equal(transferIds[0],transferIds[1])
+    assert.equal(await ev('readingData().pending.length'),0)
+    assert.equal(await ev('state.marks.length'),0)
+    await ev("io('reading-transfer-token','')")
+
     await click('#plus')
     await click('#single')
     await click('#play')
@@ -66,6 +93,7 @@ const { chromium } = require('playwright'),
     await click('[data-task=listen]')
     await wait('sample.currentTime>.1')
     await click('nav button:nth-child(3)')
+    await click('#gap')
     assert(await p.isChecked('#onlineVoice'))
     await click('#onlineVoice')
     await click('#mic')
@@ -147,7 +175,7 @@ const { chromium } = require('playwright'),
       JSON.stringify([
         {
           title: '테스트',
-          lines: [{ en: 'How about that?', ko: '어때요?', tone: 'happy' }],
+          lines: [{ en: 'How about that?', ko: '어때요?', tone: 'happy', blanks: ['How about'] }],
         },
       ]),
     )
@@ -201,3 +229,4 @@ const { chromium } = require('playwright'),
     await b.close()
   }
 })()
+

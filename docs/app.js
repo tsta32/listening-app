@@ -73,7 +73,9 @@ function sheet(title, html) {
 function closeSheet() {
   document.querySelector('dialog').close()
 }
-click('close', closeSheet)
+click('close',()=>{if(!readingBusy)closeSheet()})
+document.querySelector('dialog').addEventListener('cancel',e=>{if(readingBusy)e.preventDefault()})
+document.querySelector('dialog').addEventListener('close',()=>{if(readingSheet){readingSheet=false;if(!readingFailed){readingReset();if(ready)renderLines()}}})
 click('gear', () => {
   sheet(
     '연습 설정',
@@ -118,6 +120,7 @@ function seek(t) {
   paint()
 }
 function reset() {
+  readingReset()
   range = null
   anchor = null
   selecting = false
@@ -450,9 +453,146 @@ function tuple() {
     b: range.b - r.s,
   }
 }
+
+const readingEndpoint='https://toeic-cloud-sync.tsta32.workers.dev/reading/send'
+const readingUuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+const readingToken=/^rv1\.[a-f0-9]{64}$/
+let readingMode=false,readingPhrase=false,readingAnchor=null,readingSelection=[],readingBusy=false
+let readingDraft=null,readingSheet=false,readingFailed=false
+function readingReset(){
+  readingMode=false;readingPhrase=false;readingAnchor=null;readingSelection=[];readingDraft=null
+}
+function readingData(){
+  return state.readingTransfers||{sent:[],pending:[]}
+}
+function validateReadingHistory(value){
+  if(value===undefined)return {sent:[],pending:[]}
+  if(!value||!Array.isArray(value.sent)||!Array.isArray(value.pending))throw Error('전송 이력 형식 오류')
+  const text=(s,n)=>typeof s==='string'&&s.length>0&&s.length<=n&&s===s.trim()&&!/[\r\n]/.test(s)
+  const valid=b=>b&&b.version===1&&readingUuid.test(b.id)&&Array.isArray(b.items)&&b.items.length>0&&b.items.length<=10&&
+    new Set(b.items.map(x=>x.id)).size===b.items.length&&b.items.every(x=>x&&readingUuid.test(x.id)&&Number.isSafeInteger(x.at)&&x.at>0&&text(x.expression,120)&&text(x.source,2000)&&x.source.toLowerCase().replace(/\s+/g,' ').includes(x.expression.toLowerCase().replace(/\s+/g,' ')))
+  if(![...value.sent,...value.pending].every(valid))throw Error('전송 이력 형식 오류')
+  const clean=b=>({version:1,id:b.id,items:b.items.map(x=>({id:x.id,at:x.at,expression:x.expression,source:x.source}))})
+  return {sent:value.sent.map(clean),pending:value.pending.map(clean)}
+}
+function mergeReadingHistory(current,incoming){
+  const a=validateReadingHistory(current),b=validateReadingHistory(incoming),all=new Map(),sent=new Set()
+  for(const record of [...a.pending,...b.pending,...a.sent,...b.sent]){
+    if(all.has(record.id)&&JSON.stringify(all.get(record.id))!==JSON.stringify(record))throw Error('전송 ID 충돌')
+    all.set(record.id,record)
+  }
+  for(const record of [...a.sent,...b.sent])sent.add(record.id)
+  return {sent:[...all.values()].filter(b=>sent.has(b.id)),pending:[...all.values()].filter(b=>!sent.has(b.id))}
+}
+function readingSelectionOrder(i,j){
+  return readingSelection.findIndex(x=>x.i===i&&j>=x.lo&&j<=x.hi)+1
+}
+function chooseReading(i,j){
+  if(readingBusy||!rows[i])return
+  const picked=readingSelection.findIndex(x=>x.i===i&&j>=x.lo&&j<=x.hi)
+  if(picked>=0&&!readingAnchor){
+    readingSelection.splice(picked,1);readingDraft=null;renderLines();return
+  }
+  if(readingPhrase&&!readingAnchor){readingAnchor={i,j};renderLines();return}
+  if(readingAnchor&&readingAnchor.i!==i){readingAnchor=null;renderLines();return toast('같은 문장 안에서 숙어를 선택하세요.')}
+  const lo=readingAnchor?Math.min(j,readingAnchor.j):j,hi=readingAnchor?Math.max(j,readingAnchor.j):j
+  readingAnchor=null
+  if(readingSelection.length>=10)return toast('한 번에 최대 10개를 전송할 수 있어요.')
+  const row=rows[i],matches=[...row.en.matchAll(/\S+/g)],first=matches[lo],last=matches[hi]
+  if(!first||!last)return
+  const start=first.index,end=last.index+last[0].length
+  const sentence=[...new Intl.Segmenter('en',{granularity:'sentence'}).segment(row.en)].find(s=>start>=s.index&&end<=s.index+s.segment.length)
+  if(!sentence)return toast('한 문장 안의 표현만 선택하세요.')
+  const expression=row.en.slice(start,end).trim(),source=sentence.segment.trim()
+  if(expression.length>120||source.length>2000)return toast('선택한 표현 또는 원문이 너무 길어요.')
+  readingSelection.push({i,lo,hi,expression,source});readingDraft=null;renderLines()
+}
+function renderReadingControls(){
+  on('readingSelect',readingMode)
+  $('readingTools').hidden=!readingMode
+  $('readingSend').textContent='단어 전송 ('+readingSelection.length+')'
+  $('readingSend').disabled=!readingSelection.length||readingBusy
+  $('readingPhrase').classList.toggle('on',readingPhrase)
+}
+click('readingSelect',()=>{
+  if(!ready||readingBusy)return
+  const enable=!readingMode
+  pause();reset();readingMode=enable;fold=false;renderLines()
+})
+click('readingPhrase',()=>{
+  if(readingBusy)return
+  readingPhrase=!readingPhrase;readingAnchor=null;renderLines()
+})
+click('readingCancel',()=>{if(!readingBusy){readingReset();renderLines()}})
+function repeatWarning(batch){
+  const history=readingData(),previous=[...history.sent,...history.pending.filter(x=>x.id!==batch.id)].flatMap(x=>x.items)
+  return batch.items.some(x=>previous.some(y=>y.expression===x.expression&&y.source===x.source))
+}
+async function sendReading(batch){
+  if(readingBusy)return
+  readingBusy=true
+  const button=$('readingConfirm')
+  if(button)button.disabled=true
+  try{
+    const token=await io('reading-transfer-token')
+    if(!readingToken.test(token||''))throw Error('관리에서 Memory 전송 코드를 먼저 저장하세요.')
+    const current=readingData()
+    if(!current.pending.some(x=>x.id===batch.id)){
+      state.readingTransfers=mergeReadingHistory(current,{sent:[],pending:[batch]})
+      try{await save()}catch(e){state.readingTransfers=current;throw e}
+    }
+    const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),20000)
+    let response
+    try{response=await fetch(readingEndpoint,{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify(batch),signal:controller.signal,redirect:'error'})}
+    finally{clearTimeout(timer)}
+    if(!response.ok)throw Error('전송 서버 '+response.status)
+    const result=await response.json()
+    if(result.id!==batch.id)throw Error('전송 확인 ID 불일치')
+    const prior=readingData()
+    state.readingTransfers=mergeReadingHistory(prior,{sent:[batch],pending:[]})
+    try{await save()}catch(e){state.readingTransfers=prior;throw e}
+    readingSheet=false;readingFailed=false;readingReset();closeSheet();if(ready&&page===0)renderLines()
+    updateReadingManage();toast('Memory로 '+batch.items.length+'개 전송 완료')
+  }catch(e){
+    readingFailed=true
+    toast('전송 실패 · 선택과 재시도 기록을 유지했어요. '+(e.name==='AbortError'?'시간 초과':e.message))
+    if(button)button.disabled=false
+  }finally{readingBusy=false;renderReadingControls()}
+}
+function confirmReading(batch){
+  readingSheet=true;readingFailed=false
+  const warning=repeatWarning(batch)
+  sheet('Memory 단어 전송',
+    (warning?'<p>이미 전송했거나 전송 대기 중인 표현이 포함되어 있어요.</p>':'')+
+    '<ol>'+batch.items.map(x=>'<li><strong>'+esc(x.expression)+'</strong><p>'+esc(x.source)+'</p></li>').join('')+'</ol>'+
+    '<p>표현과 해당 원문만 보내며 AI는 실행하지 않아요.</p><button id="readingConfirm" class="blue">확인 · 전송</button><button id="readingDismiss">취소</button>')
+  click('readingConfirm',()=>sendReading(batch))
+  click('readingDismiss',()=>{if(!readingBusy){readingSheet=false;readingReset();closeSheet();renderLines()}})
+}
+click('readingSend',()=>{
+  if(!readingSelection.length||readingBusy)return
+  if(!readingDraft)readingDraft={version:1,id:uid(),items:readingSelection.map(x=>({id:uid(),at:Date.now(),expression:x.expression,source:x.source}))}
+  confirmReading(readingDraft)
+})
+function updateReadingManage(){
+  if(!state)return
+  const d=readingData()
+  $('readingHistory').innerHTML='<p>성공 '+d.sent.reduce((n,b)=>n+b.items.length,0)+'개 · 재시도 대기 '+d.pending.reduce((n,b)=>n+b.items.length,0)+'개</p>'+
+    d.pending.map((b,i)=>'<button data-reading-retry="'+i+'">전송 재시도 ('+b.items.length+'개)</button>').join('')+
+    '<details><summary>전송 성공 이력</summary>'+d.sent.slice().reverse().flatMap(b=>b.items.map(x=>'<p>'+esc(x.expression)+' · '+esc(new Date(x.at).toLocaleDateString('ko-KR'))+'</p>')).join('')+'</details>'
+  $('readingHistory').querySelectorAll('[data-reading-retry]').forEach(b=>b.onclick=()=>confirmReading(d.pending[Number(b.dataset.readingRetry)]))
+}
+click('readingSaveToken',async()=>{
+  const token=$('readingToken').value.trim()
+  if(!readingToken.test(token))return toast('Memory에서 발급한 전송 코드를 입력하세요.')
+  try{await io('reading-transfer-token',token);$('readingToken').value='';toast('전송 코드를 저장했어요.')}catch{toast('전송 코드 저장 실패')}
+})
+click('readingForgetToken',async()=>{try{await io('reading-transfer-token','');$('readingToken').value='';toast('이 기기의 전송 코드를 지웠어요.')}catch{toast('코드를 지우지 못했어요.')}})
+
 function renderLines() {
   if (!ready) return
   const z = tuple()
+  renderReadingControls()
   $('lines').hidden = fold
   $('fold').textContent = '스크립트 ' + (fold ? '＋' : '')
   $('lines').innerHTML = rows
@@ -460,7 +600,8 @@ function renderLines() {
       const marks = state.marks.filter((m) => m.lid === r.id)
       const words = r.words
         .map((w, j) => {
-          let sel = z && z.lid === r.id && j >= z.start && j <= z.end,
+          let readingOrder=readingSelectionOrder(i,j), readingStart=readingAnchor?.i===i&&readingAnchor.j===j,
+            sel = z && z.lid === r.id && j >= z.start && j <= z.end,
             mark = marks.some((m) => !m.full && j >= m.start && j <= m.end)
           return (
             '<button id="w' +
@@ -469,13 +610,13 @@ function renderLines() {
             j +
             '" class="word ' +
             (sel ? 'sel ' : '') +
-            (mark ? 'mark' : '') +
+            (mark ? 'mark ' : '') + (readingOrder ? 'reading-picked ' : '') + (readingStart ? 'reading-anchor ' : '') +
             '" data-i="' +
             i +
             '" data-j="' +
             j +
             '">' +
-            esc(w) +
+            esc(w) + (readingOrder&&readingSelection[readingOrder-1].lo===j?'<sup>'+readingOrder+'</sup>':'') +
             '</button>'
           )
         })
@@ -510,7 +651,9 @@ function renderLines() {
     .join('')
   $('hint').textContent = fold
     ? ''
-    : selecting
+    : readingMode
+      ? (readingPhrase?'숙어의 첫 단어와 마지막 단어를 선택하세요.':'단어를 선택하고 다시 눌러 해제하세요.')
+      : selecting
       ? '같은 문장의 첫 단어와 마지막 단어를 눌러주세요.'
       : rows.some((x) => !x.times)
         ? '단어 시점이 없는 문장은 파형의 A–B로 지정하세요.'
@@ -555,7 +698,7 @@ $('lines').onchange = (e) => {
   }
 }
 $('lines').onclick = (e) => {
-  const el = e.target
+  const el = e.target.closest('button')||e.target
   if (el.id === 'preview') return play(range.a, range.b)
   if (el.id === 'keep') {
     mark(tuple())
@@ -571,6 +714,7 @@ $('lines').onclick = (e) => {
     return
   }
   if (!el.classList.contains('word')) return
+  if(readingMode)return chooseReading(+el.dataset.i,+el.dataset.j)
   const i = +el.dataset.i,
     j = +el.dataset.j,
     r = rows[i],
@@ -1651,7 +1795,7 @@ click('full', () => {
   quiz()
 })
 function go(n) {
-  if (!ready) return
+  if (!ready||readingBusy) return
   if (page === 0) {
     remember()
     pause()
@@ -1671,7 +1815,7 @@ function go(n) {
   }
   if (n === 1) review()
   if (n === 2) quiz()
-  if (n === 3) updateManage()
+  if (n === 3) {updateManage();updateReadingManage()}
   window.scrollTo(0, 0)
 }
 nav.innerHTML = tabs
@@ -1684,3 +1828,4 @@ Array.from(nav.children).forEach((b, i) => (b.onclick = () => go(i)))
 nav.children[0].className = 'active'
 for (const id of ['gear', 'prev', 'next', 'repeat', 'play'])
   $(id).innerHTML = icon(id)
+
