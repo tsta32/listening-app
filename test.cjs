@@ -175,7 +175,7 @@ const { chromium } = require('playwright'),
       JSON.stringify([
         {
           title: '테스트',
-          lines: [{ en: 'How about that?', ko: '어때요?', tone: 'happy' }],
+          lines: [{ en: 'How about that?', ko: '어때요?', tone: 'happy', blanks: ['How about'] }],
         },
       ]),
     )
