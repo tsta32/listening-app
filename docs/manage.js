@@ -872,6 +872,7 @@ async function restore(file) {
     }
     for (const m of data.marks)
       if (!next.marks.some((x) => x.id === m.id)) next.marks.push(m)
+    next.readingTransfers=mergeReadingHistory(next.readingTransfers,data.readingTransfers)
     next.stats = { ...data.stats, ...next.stats }
     next.stars = [...new Set(next.stars.concat(data.stars))]
     if (data.latest) next.latest = data.latest
@@ -879,6 +880,7 @@ async function restore(file) {
     state = next
   }
   updateManage()
+  updateReadingManage()
   toast('가져오기 완료')
 }
 $('file').onchange = async (e) => {
@@ -910,3 +912,4 @@ init().catch((e) => {
   console.error(e)
   $('title').textContent = '불러오기 실패 · 저장 공간 확인'
 })
+

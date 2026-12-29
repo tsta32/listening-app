@@ -1,4 +1,4 @@
-const key = 'loop-listening-v1-008'
+const key = 'loop-listening-v1-009'
 const assets = [
   './',
   'index.html',
@@ -47,3 +47,4 @@ self.onfetch = (e) => {
       ),
   )
 }
+
