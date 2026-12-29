@@ -34,3 +34,8 @@
 - Microsoft Speech SDK for JavaScript 1.53.0 브라우저 번들 (docs/speech.js, LICENSE-speech.txt). 음원 생성 시에만 로드한다.
 - fflate (docs/fflate.js, LICENSE-fflate.txt). 기존 Loop ZIP과 호환되는 무압축 ZIP을 사용한다.
 - 데모 음원과 고급 예문은 기존 Loop 제공 자료다.
+
+## Memory 독해 전송 (개발 중)
+
+Memory 독해 단어에서 발급한 전용 코드를 Loop 관리에서 한 번 저장한다. 연습 스크립트의 단어 선택 또는 숙어 선택으로 순서를 정하고 확인 후 전송한다. 실패 항목은 관리에서 동일 ID로 재시도한다. Memory에서 가져오기 후 AI 분석과 검토·승인을 따로 수행한다. 코드는 ZIP에 포함하지 않으며 전송 이력과 재시도 항목은 ZIP에 포함한다. 이 기능은 Worker 격리 검증 및 앱 간 통합 검증 후 활성화한다.
+
