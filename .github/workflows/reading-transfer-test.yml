@@ -1,0 +1,26 @@
+name: Loop isolated browser regression
+on:
+  push:
+    branches: [verify/reading-transfer]
+permissions:
+  contents: read
+jobs:
+  regression:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm install --no-save --no-package-lock playwright@1.62.1
+      - run: npx playwright install --with-deps chromium
+      - name: Run mock-only browser regression
+        run: |
+          python3 -m http.server 8174 --bind 127.0.0.1 -d docs &
+          server=$!
+          trap "kill $server" EXIT
+          for i in $(seq 1 20); do curl -fsS http://127.0.0.1:8174/ >/dev/null && break; sleep 1; done
+          CHROME="$(node -p "require('playwright').chromium.executablePath()")" node test.cjs
