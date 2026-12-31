@@ -31,6 +31,29 @@ const { chromium } = require('playwright'),
     await p.goto('http://127.0.0.1:8174/')
     await wait('ready')
     await p.screenshot({ path: '/tmp/loop-initial.png' })
+    assert(await ev('allLines().length === 20 && allLines().every(l => chunksFor(l)?.length >= 2)'))
+    assert(await ev('chunksFor(ten[3].lines[0]).length === 5'))
+    await click('#chunks')
+    assert.equal(await p.locator('#line0 .chunk').count(),3)
+    await click('#literal')
+    await p.reload()
+    await wait('ready')
+    assert(await ev('chunkMode && !literal && !ramp'))
+    await click('#literal')
+    assert.equal(await p.locator('#line0 .chunk small').count(),3)
+    await click('#minus')
+    await click('#minus')
+    await click('#ramp')
+    await click('#w0-1')
+    await wait('run?.loop && range.chunk && !audio.paused')
+    await wait("!!document.querySelector('#line0 .sounding')")
+    await ev('finish()')
+    assert(await ev('audio.playbackRate===0.95 && rate===0.9'))
+    await click('#w0-1')
+    assert(await ev('!range && audio.playbackRate===0.9'))
+    await click('#speed')
+    await click('#ramp')
+    assert(await ev('document.documentElement.scrollWidth <= innerWidth'))
     // Transfer requests are entirely mocked. No real token or user data.
     let transferTries=0,transferIds=[]
     await p.route('https://toeic-cloud-sync.tsta32.workers.dev/reading/send',async route=>{
@@ -94,6 +117,7 @@ const { chromium } = require('playwright'),
     await wait('sample.currentTime>.1')
     await click('nav button:nth-child(3)')
     await click('#gap')
+    assert.deepEqual(await p.locator('#paper .silhouette').allTextContents(),['──','────','───'])
     assert(await p.isChecked('#onlineVoice'))
     await click('#onlineVoice')
     await click('#mic')
@@ -181,6 +205,12 @@ const { chromium } = require('playwright'),
     )
     await click('#add')
     await wait('queue().length===11')
+    const parts = [['How about','어때요'],['that?','그건']]
+    await ev("applyChunks([{en:'How about that?',chunks:[['wrong','오류']]}])")
+    assert(await ev('missingChunks().length === 1'))
+    await p.fill('#paste',JSON.stringify({chunkUpdates:[{en:'How about that?',chunks:parts}]}))
+    await click('#add')
+    await wait('missingChunks().length === 0')
     await p.addScriptTag({ url: 'speech.js' })
     assert(await ev('!!SpeechSDK.SpeechSynthesizer'))
     assert(
@@ -221,6 +251,7 @@ const { chromium } = require('playwright'),
           state.stats[state.marks[0].id].wrong === 1,
       ),
     )
+    assert.deepEqual(await d.evaluate(() => allLines().find(l=>l.en==='How about that?').chunks),parts)
     assert.deepEqual(errors, [])
     console.log(
       'PASS Playback, selection, overlap, reset, repeat, review, dictation, mocked synthesis, offline reload, ZIP restore',
