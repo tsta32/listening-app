@@ -125,6 +125,10 @@ function seek(t) {
   paint()
 }
 function reset() {
+  if (range?.chunk) {
+    audio.playbackRate = rate
+    $('speed').textContent = rate.toFixed(2) + '×'
+  }
   readingReset()
   range = null
   anchor = null
@@ -319,6 +323,10 @@ function finish() {
   if (!run) return
   const { a, loop } = run
   if (loop) {
+    if (range?.chunk && ramp && audio.playbackRate < 1) {
+      audio.playbackRate = Math.min(1, Math.round(audio.playbackRate * 20 + 1) / 20)
+      $('speed').textContent = audio.playbackRate.toFixed(2) + '×'
+    }
     seek(a)
     if (audio.paused) audio.play().catch(pause)
   } else {
@@ -344,9 +352,10 @@ click('play', () => {
   if (!ready) return
   if (!audio.paused) return pause()
   const [a, b] = bounds()
-  play(a, b, repeat, now() >= b - 0.01 || now() < a ? a : now())
+  play(a, b, repeat || !!range?.chunk, now() >= b - 0.01 || now() < a ? a : now())
 })
 click('repeat', () => {
+  if (range?.chunk) return endChunk()
   repeat = !repeat
   if (run) run.loop = repeat
   paint()
@@ -426,7 +435,7 @@ function paint() {
     $('play').ariaLabel = audio.paused ? '재생' : '일시정지'
   }
   on('ab', range)
-  on('repeat', repeat)
+  on('repeat', repeat || !!range?.chunk)
   on('whole', !single)
   on('single', single)
   on('select', selecting)
@@ -439,6 +448,15 @@ function paint() {
   if (!line?.classList.contains('current')) {
     document.querySelector('.current')?.classList.remove('current')
     line?.classList.add('current')
+  }
+  if (chunkMode && !fold) {
+    const active = t < rows[i].e && t >= rows[i].s
+      ? $('w' + i + '-' + Math.max(0,j))?.closest('.chunk') : null
+    const previous = $('lines').querySelector('.sounding')
+    if (previous !== active) {
+      previous?.classList.remove('sounding')
+      active?.classList.add('sounding')
+    }
   }
   const word = t < rows[i].e ? $('w' + i + '-' + j) : null
   if (!word?.classList.contains('live')) {
@@ -601,6 +619,58 @@ click('readingSaveToken',async()=>{
 })
 click('readingForgetToken',async()=>{try{await io('reading-transfer-token','');$('readingToken').value='';toast('이 기기의 전송 코드를 지웠어요.')}catch{toast('코드를 지우지 못했어요.')}})
 
+function readOption(key, fallback) {
+  try { return (localStorage.getItem('loop.practice.' + key) ?? fallback) === '1' }
+  catch { return fallback === '1' }
+}
+let chunkMode = readOption('chunks','0'), literal = readOption('literal','1'), ramp = false
+function endChunk() {
+  pause()
+  reset()
+  renderLines()
+}
+for (const key of ['chunks','literal','ramp']) click(key, () => {
+  if (key === 'chunks') {
+    chunkMode = !chunkMode
+    if (!chunkMode && range?.chunk) { pause(); reset() }
+  } else if (key === 'literal') literal = !literal
+  else {
+    ramp = !ramp
+    if (!ramp && range?.chunk) {
+      audio.playbackRate = rate
+      $('speed').textContent = rate.toFixed(2) + '×'
+    }
+  }
+  if (key !== 'ramp') {
+    try { localStorage.setItem('loop.practice.' + key, (key === 'chunks' ? chunkMode : literal) ? '1' : '0') }
+    catch { toast('표시 설정을 저장하지 못했어요.') }
+  }
+  renderLines()
+})
+function chunkMarkup(row, i, buttons) {
+  const parts = chunkMode && chunksFor(row)
+  if (!parts) return buttons.join(' ')
+  let start = 0
+  return parts.map(([en,ko]) => {
+    const lo = start
+    start += tokens({en}).length
+    return '<span class="chunk" data-row="' + i + '" data-lo="' + lo + '" data-hi="' + (start-1) + '">' +
+      buttons.slice(lo,start).join(' ') + (literal ? '<small>' + esc(ko) + '</small>' : '') + '</span>'
+  }).join('')
+}
+function repeatChunk(node) {
+  const i = +node.dataset.row, lo = +node.dataset.lo, hi = +node.dataset.hi
+  const row = rows[i]
+  if (range?.chunk && range.i === i && range.lo === lo) return endChunk()
+  const a = row.times?.[lo], b = row.ends?.[hi] ?? row.times?.[hi+1] ?? row.e
+  if (!(b > a)) return toast('단어 시점이 없어 A–B로 지정해 주세요.')
+  pause()
+  reset()
+  range = { i, lo, hi, a, b, chunk:true }
+  seek(a)
+  renderLines()
+  play(a,b,true)
+}
 function renderLines() {
   if (!ready) return
   const z = tuple()
@@ -608,6 +678,14 @@ function renderLines() {
   $('lines').hidden = fold
   $('fold').setAttribute('aria-checked', String(!fold))
   $('scriptActions').hidden = fold
+  $('chunkOptions').hidden = fold || !chunkMode
+  for (const [key,value] of [['chunks',chunkMode],['literal',literal],['ramp',ramp]]) {
+    on(key,value)
+    $(key).setAttribute('aria-pressed',String(value))
+  }
+  $('chunkHint').textContent = rows.some(r => !chunksFor(r))
+    ? '직역이 없는 문장은 관리에서 기존 문장 직독직해용 복사로 보충하세요.'
+    : '구절을 누르면 반복, 다시 누르면 해제 · 자동 배속은 반복마다 +0.05×씩 최대 1.00×'
   $('sentenceList').disabled = !rows.length
   $('lines').innerHTML = rows
     .map((r, i) => {
@@ -634,7 +712,6 @@ function renderLines() {
             '</button>'
           )
         })
-        .join(' ')
       const tools =
         range?.i === i
           ? '<div class="tools"><button id="preview">▷ 구간 듣기</button><button id="keep" class="blue">구간 저장</button><button id="cancel" aria-label="선택 해제">×</button></div><small>' +
@@ -656,9 +733,9 @@ function renderLines() {
         (r.speaker
           ? '<small style="color:#90caff">' + esc(r.speaker) + '</small> '
           : '') +
-        words +
+        chunkMarkup(r,i,words) +
         tools +
-        (translate ? '<small>' + esc(r.ko) + '</small>' : '') +
+        (translate ? '<small class="wholeKo">' + esc(r.ko) + '</small>' : '') +
         '</div></div>'
       )
     })
@@ -712,6 +789,8 @@ $('lines').onchange = (e) => {
   }
 }
 $('lines').onclick = (e) => {
+  const chunk = e.target.closest('.chunk')
+  if (chunk && !selecting && !readingMode) return repeatChunk(chunk)
   const el = e.target.closest('button')||e.target
   if (el.id === 'preview') return play(range.a, range.b)
   if (el.id === 'keep') {
@@ -1725,17 +1804,12 @@ function quiz() {
     ? clozePrompt(line, m.ranges)
     : dictation
       ? '문장 전체를 받아쓰세요.'
-      : tokens(line)
-          .map((w, j) =>
-            j < m.start || j > m.end
-              ? esc(w)
-              : j === m.start
-                ? '<mark class="blank">빈칸</mark>' +
-                  esc(tokens(line)[m.end].match(/[.,!?;:]+$/)?.[0] || '')
-                : '',
-          )
-          .filter(Boolean)
-          .join(' ')
+      : tokens(line).map((word,j) => {
+          if (j < m.start || j > m.end) return esc(word)
+          const body = word.replace(/[.,!?;:]+$/, '')
+          return '<span class="silhouette" aria-label="빈칸 ' + body.length + '자">' +
+            '─'.repeat(body.length) + '</span>' + esc(word.slice(body.length))
+        }).join(' ')
   $('paper').innerHTML = `
  <div class="row"><button class="blue" id="listen">▶ 문장 듣기</button><span>${q + 1} / ${pool.length}</span><button id="qStar" aria-label="즐겨찾기">${fav(m) ? '★' : '☆'}</button></div>
  <details class="info"><summary>오답 ${s?.wrong || 0}회 · ${dueLabel(s)}</summary>총 ${s?.total || 0}회 · 최근 20회 표시
