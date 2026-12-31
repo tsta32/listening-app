@@ -452,6 +452,47 @@ click('stop', () => {
 })
 const blankInstruction =
   '각 문장의 뜻과 상황을 먼저 이해하고 듣는 사람이 놓치면 의미가 달라지는 내용을 모두 blanks 배열에 골라 줘. 명사·인물·장소·수치·일정·조건·부정·원인·결론·구동사 등에서 문맥상 중요한 것만 선택해. 개수나 품사를 일괄 적용하지 말고 서로 붙어 한 의미를 이루는 단어는 한 덩어리로 묶어. 원문 순서대로 겹치지 않는 연속된 어구를 그대로 복사해. blanks는 비우지 말고 문맥을 알 수 있는 부분은 남겨. en에는 빈칸 표시를 넣지 마.'
+const chunkInstruction = '각 문장에 chunks 배열도 넣어 줘. 각 항목은 ["영어 의미 단위","같은 부분을 영어 어순대로 직독직해한 한국어"] 형태로, 구동사와 관용 표현은 함께 묶고 보통 2~7단어씩 자연스럽게 나눠. 영어 부분을 공백 하나로 이으면 문장부호와 대소문자까지 en과 같아야 해.'
+function missingChunks() {
+  return state.packs.flatMap(p => p.lines.filter(l => !chunksFor(l)))
+}
+const copyChunks = document.createElement('button')
+copyChunks.id = 'copyChunks'
+copyChunks.textContent = '기존 문장 직독직해용 복사'
+$('txt').after(copyChunks)
+copyChunks.onclick = async () => {
+  const lines = missingChunks().slice(0,30)
+  if (!lines.length) return toast('모든 문장에 직독직해가 있어요.')
+  const request = [chunkInstruction,
+    '아래 en을 바꾸지 않고 {"chunkUpdates":[{"en":"원문","chunks":[["영어","직역"]]}]} 형식의 JSON만 반환해.',
+    JSON.stringify(lines.map(({en,ko}) => ({en,ko})))].join('\n')
+  try {
+    await navigator.clipboard.writeText(request)
+    toast(lines.length + '문장을 복사했어요. ChatGPT에서 받은 JSON을 아래에 넣으세요.')
+  } catch { download('Loop-chunks.txt',new Blob([request],{type:'text/plain'})) }
+}
+async function applyChunks(updates) {
+  const available = missingChunks(), changes = new Map()
+  check(updates.length > 0 && updates.length <= 30)
+  for (const x of updates) {
+    const line = available.find(l => l.en === x.en)
+    if (!line || changes.has(line) || !validChunks(line.en,x.chunks))
+      return toast('직독직해 원문과 구절을 확인하세요. 변경하지 않았어요.')
+    changes.set(line,x.chunks)
+  }
+  for (const [line,parts] of changes) line.chunks = parts
+  try { await save() }
+  catch {
+    for (const line of changes.keys()) delete line.chunks
+    return
+  }
+  for (const row of rows) {
+    const source = pack.lines.find(l => l.id === row.id)
+    if (source?.chunks) row.chunks = source.chunks
+  }
+  $('paste').value = ''
+  toast(changes.size + '문장 적용 완료 · 남은 문장 ' + missingChunks().length + '개')
+}
 function needsBlanks() {
   return state.packs.flatMap((p) =>
     p.lines.filter((l) => !l.blanks && !lessonBlanks[l.id]),
@@ -499,7 +540,7 @@ async function applyBlanks(updates) {
 function output() {
   return [
     '기존 원문과 약점을 분석해 자연스러운 축약과 연음이 있는 고난도 영어 리스닝 한 세트를 작성해. 사용자가 요청한 문제 수만큼 독립된 JSON 객체를 작성해. 수량 미지정 시 대화 한 문제로 작성해. 지정한 유형이 있으면 우선해. 그 외에는 문제 개수 기준 대화 50%, 업무 프레젠테이션 30%, 안내방송 10%, 뉴스 10%로 배분해. 10문제면 각각 5개, 3개, 1개, 1개야. 정수가 안 되면 내림 후 소수 부분이 큰 순으로 한 개씩 배분해. 한 문제에는 한 유형만 사용해. 단문은 요청 시에만 작성해. 프레젠테이션은 업무 분야의 단독 발표로, 기술 검토·시험 결과·프로젝트 진행 보고 등을 도입부터 결론까지 발표자 A 한 명이 80~120단어로 설명해. 질의응답이나 대화를 섞지 마. 한 문제는 하나의 일관된 상황으로, 일반 대화는 6~8문장, 긴 문제는 토익 파트 4 연습용으로 80~120단어 안팎의 6~12문장으로 구성해. 업무와 일상 맥락을 다양하게 쓰고 기존 문장을 반복하지 마. 제목은 한국어로 주제를 구체적으로 밝혀. kind는 대화/프레젠테이션/안내방송/뉴스/단문, domain은 업무/일상, topic은 회의·일정, 기술·시험, 구매·환불, 교통 등 간결한 한국어 세부 주제. 대화에서는 speaker에 A와 B를 둘 다 사용하고 한 화자는 같은 기호를 유지해. 단독 화자는 A. lines의 각 항목은 문장 하나씩. ko는 한국어 해석, tone은 상황에 맞는 Azure용 소문자 영어 감정 태그 한 단어. 원문에는 화자나 감정 태그를 쓰지 마. 아래 예시는 구조만 참고하고 JSON 배열만 반환해.' +
-      blankInstruction,
+      blankInstruction + chunkInstruction,
     '[{"title":"인쇄 일정 재조정","kind":"대화","domain":"업무","topic":"회의·일정","lines":[{"speaker":"A","en":"Can we put off the meeting until Friday?","ko":"회의를 금요일로 미룰까요?","tone":"skeptical","blanks":["put off","meeting","until Friday"]},{"speaker":"B","en":"Only if the printer agrees to extend the deadline.","ko":"인쇄소가 마감을 늦춰 줘야 가능해요.","tone":"serious","blanks":["Only if","printer","extend the deadline"]}]}]',
     '기존 영어 원문',
     ...allLines().map((l) => l.en),
@@ -550,6 +591,7 @@ function validLine(l) {
       typeof l.ko === 'string' &&
       l.ko.length <= 1000 &&
       /^[a-z_]{1,28}$/.test(l.tone) &&
+      (l.chunks === undefined || validChunks(l.en,l.chunks)) &&
       (l.blank === undefined || !!blankRanges(l, [l.blank])) &&
       (l.blanks === undefined || !!blankRanges(l, l.blanks)),
   )
@@ -561,6 +603,7 @@ click('add', async () => {
         .value.trim()
         .replace(/^```(?:json)?\s*|\s*```$/g, ''),
     )
+    if (Array.isArray(data?.chunkUpdates)) return await applyChunks(data.chunkUpdates)
     if (Array.isArray(data?.updates)) return await applyBlanks(data.updates)
     check(Array.isArray(data) && data.length <= 100)
     const seen = new Set(allLines().map((l) => norm(l.en))),
@@ -604,6 +647,7 @@ click('add', async () => {
             'AI가 지정한 blanks가 없거나 원문과 달라요 · ' + l.en.slice(0, 35),
           )
         l.blanks = blanks
+        if (x.chunks !== undefined) l.chunks = x.chunks
         validLine(l)
         if (seen.has(norm(l.en))) continue
         seen.add(norm(l.en))
@@ -862,6 +906,7 @@ async function restore(file) {
         check(old.lines.length === p.lines.length)
         p.lines.forEach((l, i) => {
           check(old.lines[i].id === l.id && old.lines[i].en === l.en)
+          if (l.chunks && !old.lines[i].chunks) old.lines[i].chunks = l.chunks
           if (l.blanks && !old.lines[i].blanks) old.lines[i].blanks = l.blanks
           if (l.ready) {
             old.lines[i].ready = true

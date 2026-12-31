@@ -639,3 +639,16 @@ mark {
   overflow-wrap: anywhere;
 }
 #sentenceChoices small { display: block; color: inherit; opacity: .85; }
+#scriptActions span {display:grid;grid-template-columns:repeat(4,1fr);width:100%;gap:4px}
+#scriptActions button, #chunkOptions button {padding:6px 2px;min-height:42px;font-size:clamp(12px,3.6vw,15px)}
+#chunkOptions button {padding-inline:10px;margin:8px 4px 0 0}
+#chunkHint {display:block;margin:6px 0}
+.chunk {display:block;margin:0 0 14px;font-weight:650;color:#94c6ff;border-radius:7px;cursor:pointer}
+.chunk:nth-of-type(5n+2){color:#8debb7}
+.chunk:nth-of-type(5n+3){color:#ffda70}
+.chunk:nth-of-type(5n+4){color:#cbb8ff}
+.chunk:nth-of-type(5n+5){color:#ffc18b}
+.chunk.sounding {background:#203c55;box-shadow:0 0 0 4px #203c55}
+.chunk small,.wholeKo {display:block;color:#afc1d7;font-size:15px;font-weight:400}
+.wholeKo {border-top:1px solid #30475f;padding-top:10px}
+#paper .silhouette {display:inline-block;max-width:100%;font:18px monospace;color:#97cdff;letter-spacing:.035em;overflow-wrap:anywhere}
