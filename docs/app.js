@@ -49,7 +49,7 @@ let page = 0,
   loadId = 0,
   ready = false,
   lock,
-  reviewType = 0
+  reviewType = 3
 const now = () => audio.currentTime || 0
 const at = (t) =>
   Math.max(
@@ -124,43 +124,53 @@ function seek(t) {
   audio.currentTime = Math.min(duration, Math.max(0, t))
   paint()
 }
+const autoRates = [0.5, 0.625, 0.75, 0.875, 1]
+function applySpeed() {
+  const value = range?.chunk && ramp ? autoRates[range.step] : rate
+  audio.playbackRate = value
+  $('speed').textContent = value.toFixed(3).replace(/0$/, '') + '×'
+}
 function reset() {
   if (range?.chunk) {
     audio.playbackRate = rate
-    $('speed').textContent = rate.toFixed(2) + '×'
+    $('speed').textContent = rate.toFixed(3).replace(/0$/, '') + '×'
   }
   readingReset()
   range = null
   anchor = null
   selecting = false
 }
-async function loadPack(id, position = 0) {
+function makePeaks(pcm) {
+  const peaks = Array.from({ length: 79 }, (_, i) => {
+    let sum = 0,
+      N = Math.max(1,Math.floor(pcm.length / 79))
+    for (let j = i * N; j < Math.min(pcm.length,(i + 1) * N); j += 4) sum += pcm[j] ** 2
+    return Math.sqrt(sum / N)
+  })
+  const max = Math.max(1, ...peaks)
+  return peaks.map((v) => Math.pow(v / max, 0.72))
+}
+async function loadPack(id, position = 0, originalId = null) {
   const n = ++loadId
   pause()
   reset()
   ready = false
   const list = library(),
     p = list.find((x) => x.id === id) || list[0]
-  const obj = await materialize(p)
+  const obj = await materialize(p, originalId)
   if (n !== loadId) return
   pack = p
+  showPackStar()
   rows = obj.rows
   duration = obj.pcm.length / hz
-  peaks = Array.from({ length: 79 }, (_, i) => {
-    let sum = 0,
-      N = Math.floor(obj.pcm.length / 79)
-    for (let j = i * N; j < (i + 1) * N; j += 4) sum += obj.pcm[j] ** 2
-    return Math.sqrt(sum / N)
-  })
-  const max = Math.max(1, ...peaks)
-  peaks = peaks.map((v) => Math.pow(v / max, 0.72))
+  peaks = makePeaks(obj.pcm)
   if (audio.src) URL.revokeObjectURL(audio.src)
   audio.src = URL.createObjectURL(wav(obj.pcm))
   audio.preload = 'auto'
   audio.playbackRate = rate
   $('title').textContent = pack.title
   $('category').textContent = pack.id.startsWith('sample')
-    ? '업무 영어 · 기본 음원'
+    ? '업무 영어 · 기본 샘플'
     : [
         describePack(p).kind,
         describePack(p).domain,
@@ -220,6 +230,28 @@ function describePack(p) {
         : '음원 없음'
   return { kind, domain, topic, status }
 }
+const packKey = p => 'pack:' + p.id
+function showPackStar() {
+  const saved = state.stars.includes(packKey(pack))
+  $('packStar').textContent = saved ? '★ 즐겨찾기 해제' : '☆ 문제 즐겨찾기'
+  $('packStar').setAttribute('aria-pressed', String(saved))
+  $('savedPacks').textContent = '즐겨찾기 목록 · ' + library().filter(p => state.stars.includes(packKey(p))).length
+}
+click('packStar', () => {
+  if (!ready) return
+  star({id: packKey(pack)})
+  showPackStar()
+})
+click('savedPacks', () => {
+  const saved = library().filter(p => state.stars.includes(packKey(p)))
+  sheet('즐겨찾기 목록', saved.map((p,i) =>
+    '<button class="savedEntry" data-saved="' + i + '">★ ' + esc(p.title) + '</button>'
+  ).join('') || '<p>연습에서 문제 제목 아래의 별표를 누르세요.</p>')
+  $('sheet').querySelectorAll('[data-saved]').forEach(b => b.onclick = () => {
+    closeSheet()
+    loadPack(saved[+b.dataset.saved].id)
+  })
+})
 let catalogFilter = { kind: '', domain: '', topic: '', status: '' }
 function catalog() {
   const items = [...state.packs, ...demos].map((p) => ({
@@ -262,13 +294,22 @@ function catalog() {
       filters.map((f) => controls(...f)).join('') +
       '</div><div id="catalogList"></div>',
   )
+  const lineIndexes = new Map(allLines().map((l,i) => [l,i]))
+  function lineStatus(l) {
+    const voice = azureVoice(l)
+    const label = voice ? 'Azure · ' + voice : !l.ready ? '음원 없음' :
+      l.id.startsWith('demo') ? '기본 음원' : '가져온 음원'
+    const action = voice ? '' : '<button data-generate="' + lineIndexes.get(l) + '">Azure 생성</button>'
+    return '<p><b class="' + (voice ? 'done' : 'waiting') + '">' + label +
+      '</b> ' + esc([l.speaker,l.en].filter(Boolean).join(' · ')) + action + '</p>'
+  }
   function render() {
     function row({ p, kind, domain, topic, status }) {
       const ready = p.lines.filter((l) => l.ready).length
       const play = ready > 0
       const badge = status === '기본 음원' ? 'demo' : ready === 0 ? 'empty' :
         ready === p.lines.length ? 'done' : 'waiting'
-      return `<div class="lesson"><button class="entry" data-pack="${items.findIndex((item) => item.p === p)}"><b class="${badge}">${status === '기본 음원' ? '샘플' : '음원 ' + ready + '/' + p.lines.length}</b>${esc(p.title)}<span>${[kind, domain, topic].filter(Boolean).map(esc).join(' · ')}${play ? '　▶' : ''}</span></button><details><summary>문장별 음원 상태</summary>${p.lines.map((l) => '<p><b class="' + (l.ready ? 'done' : 'waiting') + '">' + (l.ready ? (status === '기본 음원' ? '기본' : '생성 완료') : '음원 없음') + '</b> ' + esc([l.speaker, l.voice].filter(Boolean).join(' · ')) + ' ' + esc(l.en) + '</p>').join('')}</details></div>`
+      return `<div class="lesson"><button class="entry" data-pack="${items.findIndex((item) => item.p === p)}"><b class="${badge}">${status === '기본 음원' ? '샘플' : '음원 ' + ready + '/' + p.lines.length}</b>${esc(p.title)}<span>${[kind, domain, topic].filter(Boolean).map(esc).join(' · ')}${play ? '　▶' : ''}</span></button><details><summary>문장별 음원 상태</summary>${p.lines.map(lineStatus).join('')}}</details></div>`
     }
     const query = $('lessonQuery').value.trim().toLowerCase()
     const matches = ({p}) => !query || p.title.toLowerCase().includes(query) ||
@@ -292,10 +333,21 @@ function catalog() {
   }
   $('lessonQuery').oninput = render
   $('catalogList').onclick = (e) => {
+    const target = e.target.closest('button[data-generate]')
+    if (target) {
+      const line = allLines()[Number(target.dataset.generate)]
+      if (busy || !line || !lineIndexes.has(line) || azureVoice(line)) return toast('생성 상태를 다시 확인하세요.')
+      selectedLine = line
+      closeSheet()
+      go(3)
+      statusMsg('')
+      $('key').scrollIntoView({block:'center'})
+      return
+    }
     const button = e.target.closest('button[data-pack]')
     if (!button) return
     const p = items[Number(button.dataset.pack)].p
-    if (!p.lines[0].ready) {
+    if (!p.lines.some(l => l.ready)) {
       const d = button.nextElementSibling
       d.open = !d.open
       return
@@ -311,7 +363,7 @@ function play(a, b, loop = repeat, start = a) {
   if (!ready) return
   if (now() < a || now() >= b - 0.01 || start !== now()) seek(start)
   run = { a, b, loop }
-  audio.playbackRate = rate
+  applySpeed()
   audio.play().catch((e) => {
     if (e.name !== 'AbortError') {
       pause()
@@ -323,9 +375,9 @@ function finish() {
   if (!run) return
   const { a, loop } = run
   if (loop) {
-    if (range?.chunk && ramp && audio.playbackRate < 1) {
-      audio.playbackRate = Math.min(1, Math.round(audio.playbackRate * 20 + 1) / 20)
-      $('speed').textContent = audio.playbackRate.toFixed(2) + '×'
+    if (range?.chunk && ramp) {
+      range.step = Math.min(range.step + 1, autoRates.length - 1)
+      applySpeed()
     }
     seek(a)
     if (audio.paused) audio.play().catch(pause)
@@ -360,15 +412,22 @@ click('repeat', () => {
   if (run) run.loop = repeat
   paint()
 })
-for (const [id, k] of [
-  ['minus', -1],
-  ['plus', 1],
-  ['speed', 0],
-])
+const speedButtons = [
+  ['minusBig', -250], ['minus', -100],
+  ['speed', 0], ['plus', 100], ['plusBig', 250],
+]
+function adjustSpeed(base,k) {
+  return k ? Math.max(500, Math.min(2500, Math.round(base * 1000) + k)) / 1000 : 1
+}
+for (const [id,k] of speedButtons)
   click(id, () => {
-    rate = k ? Math.max(0.5, Math.min(2.5, Math.round(rate * 20 + k) / 20)) : 1
-    audio.playbackRate = rate
-    $('speed').textContent = rate.toFixed(2) + '×'
+    const base = range?.chunk && ramp ? autoRates[range.step] : rate
+    rate = adjustSpeed(base,k)
+    if (range?.chunk && ramp) {
+      ramp = false
+      renderLines()
+    }
+    applySpeed()
   })
 for (const id of ['whole', 'single'])
   click(id, () => {
@@ -400,12 +459,8 @@ for (const [id, d] of [
     }
     if (continuing) $('play').click()
   })
-function paint() {
-  if (!ready || page) return
-  const t = now(),
-    f = t / duration,
-    w = canvas.width,
-    h = canvas.height
+function drawWave(ctx, peaks, f) {
+  const {width:w,height:h} = ctx.canvas
   ctx.clearRect(0, 0, w, h)
   ctx.lineWidth = (w / peaks.length) * 0.63
   ctx.lineCap = 'round'
@@ -418,6 +473,12 @@ function paint() {
     ctx.lineTo(x, h / 2 + y)
     ctx.stroke()
   })
+}
+function paint() {
+  if (!ready || page) return
+  const t = now(),
+    f = t / duration
+  drawWave(ctx, peaks, f)
   $('cursor').style.left = f * 100 + '%'
   $('pos').textContent = fmt(t)
   $('seek').value = t
@@ -636,9 +697,9 @@ for (const key of ['chunks','literal','ramp']) click(key, () => {
   } else if (key === 'literal') literal = !literal
   else {
     ramp = !ramp
-    if (!ramp && range?.chunk) {
-      audio.playbackRate = rate
-      $('speed').textContent = rate.toFixed(2) + '×'
+    if (range?.chunk) {
+      range.step = 0
+      applySpeed()
     }
   }
   if (key !== 'ramp') {
@@ -647,6 +708,13 @@ for (const key of ['chunks','literal','ramp']) click(key, () => {
   }
   renderLines()
 })
+function chunkBounds(row, lo, hi) {
+  const a = row.times?.[lo], b = row.ends?.[hi] ?? row.times?.[hi+1] ?? row.e
+  return b > a ? {a,b} : null
+}
+function checkedPart(row, lo, hi) {
+  return state.marks.find(m => m.full === false && m.lid === row.id && m.start === lo && m.end === hi)
+}
 function chunkMarkup(row, i, buttons) {
   const parts = chunkMode && chunksFor(row)
   if (!parts) return buttons.join(' ')
@@ -655,6 +723,8 @@ function chunkMarkup(row, i, buttons) {
     const lo = start
     start += tokens({en}).length
     return '<span class="chunk" data-row="' + i + '" data-lo="' + lo + '" data-hi="' + (start-1) + '">' +
+      '<input type="checkbox" data-part="' + i + '" aria-label="' + (i+1) + '번 문장 ' + esc(en).replaceAll('"','&quot;') + ' 복습" ' +
+      (checkedPart(row,lo,start-1) ? 'checked' : chunkBounds(row,lo,start-1) ? '' : 'disabled') + '>' +
       buttons.slice(lo,start).join(' ') + (literal ? '<small>' + esc(ko) + '</small>' : '') + '</span>'
   }).join('')
 }
@@ -662,11 +732,11 @@ function repeatChunk(node) {
   const i = +node.dataset.row, lo = +node.dataset.lo, hi = +node.dataset.hi
   const row = rows[i]
   if (range?.chunk && range.i === i && range.lo === lo) return endChunk()
-  const a = row.times?.[lo], b = row.ends?.[hi] ?? row.times?.[hi+1] ?? row.e
+  const {a,b} = chunkBounds(row,lo,hi) || {}
   if (!(b > a)) return toast('단어 시점이 없어 A–B로 지정해 주세요.')
   pause()
   reset()
-  range = { i, lo, hi, a, b, chunk:true }
+  range = { i, lo, hi, a, b, chunk:true, step:0 }
   seek(a)
   renderLines()
   play(a,b,true)
@@ -685,7 +755,7 @@ function renderLines() {
   }
   $('chunkHint').textContent = rows.some(r => !chunksFor(r))
     ? '직역이 없는 문장은 관리에서 기존 문장 직독직해용 복사로 보충하세요.'
-    : '구절을 누르면 반복, 다시 누르면 해제 · 자동 배속은 반복마다 +0.05×씩 최대 1.00×'
+    : '구절을 누르면 반복, 다시 누르면 해제 · 자동 배속 0.5 → 0.625 → 0.75 → 0.875 → 1×'
   $('sentenceList').disabled = !rows.length
   $('lines').innerHTML = rows
     .map((r, i) => {
@@ -713,7 +783,7 @@ function renderLines() {
           )
         })
       const tools =
-        range?.i === i
+        range?.i === i && !range.chunk
           ? '<div class="tools"><button id="preview">▷ 구간 듣기</button><button id="keep" class="blue">구간 저장</button><button id="cancel" aria-label="선택 해제">×</button></div><small>' +
             range.a.toFixed(2) +
             ' – ' +
@@ -721,13 +791,13 @@ function renderLines() {
             '초</small>'
           : ''
       return (
-        '<div class="line"><input type="checkbox" aria-label="' +
+        '<div class="line">' + (chunkMode && chunksFor(r) ? '' : '<input type="checkbox" aria-label="' +
         (i + 1) +
         '번 문장 체크" data-check="' +
         i +
         '" ' +
         (marks.some((m) => m.full) ? 'checked' : '') +
-        '><div class="sentence" id="line' +
+        '>') + '<div class="sentence" id="line' +
         i +
         '">' +
         (r.speaker
@@ -767,11 +837,25 @@ function mark(z) {
       (z.start >= 0
         ? m.start === z.start && m.end === z.end
         : Math.abs(z.a - m.a) < 0.01 && Math.abs(z.b - m.b) < 0.01))
-  if (state.marks.some(same)) return toast('이미 저장된 구간이에요.')
-  state.marks.push({ ...z, id: uid() })
-  save().then(() => toast(z.full ? '문장 체크 완료' : '약점 구간 저장 완료'))
+  if (state.marks.some(m => same(m) && (m.full === false) === (z.full === false))) return toast('이미 저장된 구간이에요.')
+  state.marks.push({ ...z, id: uid(), variant: rows.find(r => r.id === z.lid)?.variant })
+  save().then(() => toast(z.full ? '문장 체크 완료' : z.full === false ? '복습할 줄 체크 완료' : '약점 구간 저장 완료'))
 }
 $('lines').onchange = (e) => {
+  const input = e.target
+  if (input.hasAttribute('data-part')) {
+    const row = rows[+input.dataset.part]
+    const {lo,hi} = input.closest('.chunk').dataset
+    const existing = checkedPart(row,+lo,+hi)
+    if (input.checked && !existing) {
+      const bounds = chunkBounds(row,+lo,+hi)
+      if (!bounds) return renderLines()
+      mark({pid:pack.id, lid:row.id, full:false, start:+lo, end:+hi,
+        a:bounds.a-row.s, b:bounds.b-row.s})
+    } else if (!input.checked && existing) removeMark(existing)
+    renderLines()
+    return
+  }
   let r = rows[+e.target.dataset.check]
   if (e.target.checked)
     mark({
@@ -784,11 +868,12 @@ $('lines').onchange = (e) => {
       end: r.words.length - 1,
     })
   else {
-    state.marks = state.marks.filter((m) => m.lid !== r.id || !m.full)
-    save()
+    const old = state.marks.find(m => m.lid === r.id && m.full)
+    if (old) removeMark(old)
   }
 }
 $('lines').onclick = (e) => {
+  if (e.target.matches('input')) return
   const chunk = e.target.closest('.chunk')
   if (chunk && !selecting && !readingMode) return repeatChunk(chunk)
   const el = e.target.closest('button')||e.target
@@ -939,6 +1024,7 @@ let sampleId,
   playingButton,
   serial = 0,
   full = true,
+  checkedQuiz = false,
   phraseMode = true,
   q = 0
 function stopSample() {
@@ -983,7 +1069,7 @@ async function listen(m, button, entire = false) {
   playingButton = button
   const n = serial
   try {
-    const { pcm } = await clipFor(source(m))
+    const { pcm } = await clipFor(source(m), !m.line && !m.variant)
     if (n !== serial) return
     sample.src = URL.createObjectURL(
       wav(
@@ -1007,72 +1093,221 @@ function star(m) {
   else a.splice(i, 1)
   save()
 }
+function removeMark(m) {
+  state.marks = state.marks.filter(x => x.id !== m.id)
+  state.stars = state.stars.filter(id => id !== m.id)
+  save()
+}
+// Existing marks distinguish full sentences (true), checked parts (false)
+// and manually saved A–B intervals (no full property).
+const reviewFilters = ['short','long','stars','checked']
+const reviewAudio = new Audio()
+const reviewCanvas = $('reviewWave').querySelector('canvas')
+let reviewItems = [], currentMark, reviewPeaks = [], reviewVersion = 0
+let reviewRate = 1, reviewLoop = false, reviewStep = null
+let reviewHidden = false, reviewTranslation = true
+function stopReview() {
+  reviewVersion++
+  reviewAudio.pause()
+  if (reviewAudio.src) {
+    URL.revokeObjectURL(reviewAudio.src)
+    reviewAudio.removeAttribute('src')
+    reviewAudio.load()
+  }
+  reviewPeaks = []
+}
+function reviewMeaning(m) {
+  const line = source(m)
+  if (m.full) return line.ko
+  let start = 0
+  for (const [en,ko] of chunksFor(line) || []) {
+    const end = start + tokens({en}).length - 1
+    if (m.start === start && m.end === end) return ko
+    start = end + 1
+  }
+  return ''
+}
+function paintReview() {
+  if (page !== 1 || !currentMark) return
+  const time = reviewAudio.currentTime || 0
+  const length = currentMark.b - currentMark.a
+  if (reviewPeaks.length)
+    drawWave(reviewCanvas.getContext('2d'), reviewPeaks, time / length)
+  $('reviewSeek').value = time
+  $('reviewPos').textContent = time.toFixed(2) + '초'
+  const key = reviewAudio.paused ? 'play' : 'pause'
+  if ($('reviewPlay').dataset.key !== key) {
+    $('reviewPlay').dataset.key = key
+    $('reviewPlay').innerHTML = icon(key)
+    $('reviewPlay').ariaLabel = reviewAudio.paused ? '재생' : '일시정지'
+  }
+}
+function reviewDisplay() {
+  $('reviewFold').setAttribute('aria-checked',String(!reviewHidden))
+  on('reviewFold',!reviewHidden)
+  on('reviewKo',reviewTranslation)
+  $('reviewText').hidden = reviewHidden
+  $('reviewLiteral').hidden = reviewHidden || !reviewTranslation
+  $('reviewKo').hidden = !$('reviewLiteral').textContent
+}
+function reviewSpeed() {
+  const speed = reviewStep === null ? reviewRate : autoRates[reviewStep]
+  reviewAudio.playbackRate = speed
+  $('reviewRate').textContent = speed.toFixed(3).replace(/0$/,'') + '×'
+  on('reviewRamp',reviewStep !== null)
+  on('reviewRepeat',reviewLoop)
+}
+function playReview() {
+  if (!reviewAudio.src) return
+  const version = reviewVersion
+  reviewSpeed()
+  reviewAudio.play().catch(e => {
+    if (version === reviewVersion && e.name !== 'AbortError') toast('재생을 다시 눌러주세요.')
+  })
+}
+function reviewList() {
+  $('list').innerHTML = reviewItems.map((m,i) =>
+    '<button class="savedEntry" data-review="' + i + '" aria-pressed="' + (m === currentMark) + '">' +
+    (state.stars.includes(m.id) ? '★ ' : '') + (i+1) + ' · ' + esc(excerpt(m)) + '</button>'
+  ).join('') || '<p>이 목록은 비어 있어요.</p>'
+}
+function togglePicker(open) {
+  $('reviewPicker').hidden = !open
+  $('checkList').setAttribute('aria-expanded',String(open))
+  if (open) reviewList()
+}
+async function selectReview(m, autoplay = false) {
+  stopReview()
+  currentMark = m
+  const version = reviewVersion
+  $('reviewControls').hidden = $('reviewScript').hidden = !m
+  $('checkList').textContent = '체크 목록 · ' + (m ? reviewItems.indexOf(m)+1 : 0) + '/' + reviewItems.length
+  $('reviewCategory').textContent = $(reviewFilters[reviewType]).textContent
+  togglePicker(!m)
+  if (!m) {
+    $('reviewTitle').textContent = '연습에서 직독직해 줄 왼쪽을 체크하세요.'
+    return
+  }
+  const length = m.b-m.a
+  $('reviewTitle').textContent = library().find(p => p.id === m.pid)?.title || '복습'
+  $('reviewText').textContent = excerpt(m)
+  $('reviewLiteral').textContent = reviewMeaning(m)
+  $('reviewInfo').textContent = dueLabel(state.stats[m.id]) + ' · 오답 ' + (state.stats[m.id]?.wrong || 0) + '회'
+  $('reviewScript').querySelector('[data-task=test]').hidden = m.start < 0
+  $('reviewScript').querySelector('[data-task=remove]').textContent = m.full == null ? '구간 삭제' : '체크 해제'
+  $('reviewStar').textContent = state.stars.includes(m.id) ? '★' : '☆'
+  $('reviewSeek').max = length
+  $('reviewLen').textContent = length.toFixed(2) + '초'
+  $('reviewPlay').disabled = $('reviewSeek').disabled = true
+  reviewCanvas.getContext('2d').clearRect(0,0,reviewCanvas.width,reviewCanvas.height)
+  if (reviewStep !== null) reviewStep = 0
+  reviewDisplay()
+  reviewSpeed()
+  paintReview()
+  try {
+    const {pcm} = await clipFor(source(m), !m.variant)
+    if (version !== reviewVersion) return
+    const part = pcm.subarray(Math.round(m.a*hz),Math.round(m.b*hz))
+    if (!part.length) throw Error()
+    reviewPeaks = makePeaks(part)
+    reviewAudio.src = URL.createObjectURL(wav(part))
+    $('reviewPlay').disabled = $('reviewSeek').disabled = false
+    paintReview()
+    if (autoplay) playReview()
+  } catch {
+    if (version === reviewVersion) toast('복습 음원을 열 수 없어요. 체크 목록에서 다시 선택하세요.')
+  }
+}
 function review() {
-  stopSample()
-  const items = state.marks.filter((m) =>
-    reviewType === 2 ? state.stars.includes(m.id) : !!m.full === !!reviewType,
-  )
-  ;['short', 'long', 'stars'].forEach((s, i) => on(s, i === reviewType))
-  $('list').innerHTML =
-    items
-      .map((m, i) => {
-        const r = source(m),
-          line = tokens(r)
-            .map((w, j) =>
-              j >= m.start && j <= m.end
-                ? '<mark>' + esc(w) + '</mark>'
-                : esc(w),
-            )
-            .join(' ')
-        return (
-          '<article data-index="' +
-          i +
-          '"><div class="row"><button class="blue" data-task="listen">▶ 듣기</button><span class="info">' +
-          (m.b - m.a).toFixed(2) +
-          '초 · 오답 ' +
-          (state.stats[m.id]?.wrong || 0) +
-          '회</span><button data-task="star" aria-label="즐겨찾기">' +
-          (state.stars.includes(m.id) ? '★' : '☆') +
-          '</button></div><div class="english">' +
-          line +
-          '</div><p class="info">' +
-          dueLabel(state.stats[m.id]) +
-          '</p><div class="row">' +
-          (m.start >= 0 ? '<button data-task="test">시험</button>' : '') +
-          '<button data-task="open">연습에서 보기</button><button data-task="remove">' +
-          (m.full ? '체크 해제' : '구간 삭제') +
-          '</button></div><button data-task="ask" style="margin-top:10px">AI 질문 · 이력</button></article>'
-        )
-      })
-      .join('') ||
-    '<article><p>연습에서 문장을 체크하거나 구간을 저장해 보세요.</p></article>'
-  $('list').onclick = async (e) => {
+  reviewItems = state.marks.filter(m => [
+    m.full == null, m.full === true, state.stars.includes(m.id), m.full === false
+  ][reviewType])
+  reviewFilters.forEach((id,i) => on(id, i === reviewType))
+  selectReview(reviewItems.includes(currentMark) ? currentMark : reviewItems[0])
+}
+reviewFilters.forEach((id,i) => click(id, () => {reviewType = i; review()}))
+click('checkList', () => togglePicker($('reviewPicker').hidden))
+$('list').onclick = e => {
+  const btn = e.target.closest('[data-review]')
+  if (btn) selectReview(reviewItems[+btn.dataset.review],true)
+}
+click('reviewPlay', () => reviewAudio.paused ? playReview() : reviewAudio.pause())
+click('reviewRepeat', () => {
+  reviewLoop = !reviewLoop
+  if (!reviewLoop) reviewStep = null
+  reviewSpeed()
+})
+click('reviewRamp', () => {
+  reviewStep = reviewStep === null ? 0 : null
+  if (reviewStep !== null) reviewLoop = true
+  reviewSpeed()
+})
+click('reviewFold', () => {reviewHidden = !reviewHidden; reviewDisplay()})
+click('reviewKo', () => {reviewTranslation = !reviewTranslation; reviewDisplay()})
+click('reviewStar', () => {
+  star(currentMark)
+  if (reviewType === 2) return review()
+  $('reviewStar').textContent = state.stars.includes(currentMark.id) ? '★' : '☆'
+  if (!$('reviewPicker').hidden) reviewList()
+})
+for (const [id,d] of [['reviewPrev',-1],['reviewNext',1]]) {
+  $(id).innerHTML = icon(d < 0 ? 'prev' : 'next')
+  click(id, () => {
+    const i = (reviewItems.indexOf(currentMark)+d+reviewItems.length)%reviewItems.length
+    selectReview(reviewItems[i],!reviewAudio.paused)
+  })
+}
+$('reviewRepeat').innerHTML = icon('repeat')
+for (const [id,k] of speedButtons) {
+  const button = $(id).cloneNode(true)
+  button.id = k ? 'review-' + id : 'reviewRate'
+  button.onclick = () => {
+    reviewRate = adjustSpeed(reviewAudio.playbackRate,k)
+    reviewStep = null
+    reviewSpeed()
+  }
+  $('reviewSpeed').append(button)
+}
+$('reviewSeek').oninput = e => {reviewAudio.currentTime = +e.target.value}
+$('reviewWave').onclick = e => {
+  if (!reviewAudio.src) return
+  const rect = e.currentTarget.getBoundingClientRect()
+  reviewAudio.currentTime = (e.clientX - rect.left)/rect.width * (currentMark.b-currentMark.a)
+}
+reviewAudio.ontimeupdate = reviewAudio.onplay = reviewAudio.onpause = paintReview
+reviewAudio.onended = () => {
+  if (page !== 1 || !reviewAudio.ended) return
+  reviewAudio.currentTime = 0
+  if (reviewLoop) {
+    if (reviewStep !== null) reviewStep = Math.min(reviewStep+1,autoRates.length-1)
+    playReview()
+  }
+}
+$('reviewScript').onclick = async e => {
     const task = e.target.dataset.task
     if (!task) return
-    const m = items[e.target.closest('article').dataset.index]
-    if (task === 'listen') return listen(m, e.target)
+    const m = currentMark
     if (task === 'test') {
       phraseMode = false
+      checkedQuiz = m.full === false
       full = !!m.full
       filterMode = 'all'
       q = state.marks
-        .filter((x) => !!x.full === full && x.start >= 0)
+        .filter(quizMark)
         .indexOf(m)
       return go(2)
     }
     if (task === 'ask') return askLoop(m)
-    if (task === 'star') star(m)
     if (
       task === 'remove' &&
       confirm('복습 목록에서 이 항목을 뺄까요? 원본 음원은 유지돼요.')
     ) {
-      state.marks = state.marks.filter((x) => x.id !== m.id)
-      state.stars = state.stars.filter((id) => id !== m.id)
-      save()
+      removeMark(m)
+      return review()
     }
     if (task === 'open') {
       go(0)
-      await loadPack(m.pid)
+      await loadPack(m.pid, 0, m.variant ? null : m.lid)
       let i = rows.findIndex((x) => x.id === m.lid),
         r = rows[i]
 
@@ -1082,15 +1317,7 @@ function review() {
       renderLines()
       return
     }
-    review()
-  }
 }
-;['short', 'long', 'stars'].forEach((id, i) =>
-  click(id, () => {
-    reviewType = i
-    review()
-  }),
-)
 const intervals = [1, 3, 7, 15, 30, 60, 120, 240, 360]
 let filterMode = 'all'
 const recordSpeech = (function (root) {
@@ -1716,22 +1943,27 @@ function setupWordFields(fields) {
     }
   })
 }
+function quizMark(m) {
+  return m.start >= 0 && (full ? m.full === true : checkedQuiz ? m.full === false : m.full == null)
+}
 function quiz() {
   cancelVoice()
   stopSample()
-  on('gap', !full)
+  $('gap').textContent = !full && checkedQuiz ? '일반 구간시험으로 전환' : '구간 시험'
+  on('gap', !full && !checkedQuiz)
   on('full', full)
   const cloze = full && phraseMode
   const dictation = full && !phraseMode
   const all = cloze
     ? phraseCards()
-    : state.marks.filter((m) => !!m.full === full && m.start >= 0)
+    : state.marks.filter(quizMark)
   const due = (m) => (state.stats[m.id]?.dueAt || 0) <= Date.now()
   const fav = (m) => state.stars.includes(m.id)
   const pool = all.filter(
     filterMode === 'due' ? due : filterMode === 'stars' ? fav : () => true,
   )
   $('question').innerHTML =
+    (!full && checkedQuiz ? '<p>체크한 줄 시험</p>' : '') +
     (full
       ? '<div class="filters"><button id="phrase">핵심 내용 빈칸</button><button id="dictate">전체 받아쓰기</button></div><p class="info">' +
         (cloze
@@ -1899,12 +2131,14 @@ function quiz() {
   }
 }
 click('gap', () => {
+  checkedQuiz = false
   full = false
   filterMode = 'all'
   q = 0
   quiz()
 })
 click('full', () => {
+  checkedQuiz = false
   full = true
   phraseMode = true
   filterMode = 'all'
@@ -1920,17 +2154,24 @@ function go(n) {
   }
   stopSample()
   cancelVoice()
+  if (page === 1) stopReview()
   page = n
   tabs.forEach((s, i) => {
     $(s).hidden = i !== n
     nav.children[i].classList.toggle('active', n === i)
   })
   if (!n) {
+    showPackStar()
     renderLines()
-    if (pack.lines.filter((x) => x.ready).length > rows.length)
-      loadPack(pack.id, now())
+    if (pack.lines.filter((x) => x.ready).length !== rows.length ||
+        rows.some(r => r.variant !== !!variantFor(r.id)))
+      loadPack(pack.id)
   }
-  if (n === 1) review()
+  if (n === 1) {
+    reviewType = state.marks.some(m => m.full === false) ? 3 :
+      state.marks.some(m => !m.full) ? 0 : state.marks.length ? 1 : 3
+    review()
+  }
   if (n === 2) quiz()
   if (n === 3) {updateManage();updateReadingManage()}
   window.scrollTo(0, 0)

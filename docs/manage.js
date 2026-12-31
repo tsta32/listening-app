@@ -4,7 +4,17 @@ let busy = false,
 const day = () => new Date().toLocaleDateString('sv-SE')
 const statusMsg = (s) => ($('status').textContent = s)
 const allLines = () => [...demos, ...state.packs].flatMap((p) => p.lines)
-const countClips = () =>
+let selectedLine = null
+function generationQueue() {
+  if (selectedLine) return [selectedLine]
+  return $('includeExisting').checked ? allLines().filter(l => !azureVoice(l)) : queue()
+}
+$('includeExisting').onchange = updateManage
+click('clearTarget', () => {
+  selectedLine = null
+  updateManage()
+})
+const countClips = () => (state.azureVersions?.length || 0) +
   state.packs.flatMap((p) => p.lines).filter((x) => x.ready).length
 const opt = document.createElement('label')
 opt.innerHTML =
@@ -14,12 +24,16 @@ opt.style.cssText =
 $('batch').parentElement.after(opt)
 function updateManage() {
   $('continueApprox').disabled = busy
+  $('clearTarget').hidden = !selectedLine || busy
+  $('includeLabel').hidden = $('batch').hidden = opt.hidden = !!selectedLine
+  $('includeExisting').disabled = busy
+  $('one').textContent = selectedLine ? '선택 문장 생성' : '한 문장 생성'
   fillOld.hidden = !needsBlanks().length
   $('add').textContent = fillOld.hidden
     ? '생성 목록에 추가'
     : '문장 추가 또는 빈칸 적용'
   const n = countClips(),
-    todo = queue()
+    todo = generationQueue()
   $('stats').textContent =
     '기본 10문장 · 내 음원 ' +
     n +
@@ -32,10 +46,10 @@ function updateManage() {
     ? '대기 ' +
       todo.length +
       '문장 · 약 ' +
-      todo.reduce((s, x) => s + x.en.length + x.tone.length + 3, 0) +
+      todo.reduce((s, x) => s + x.en.length + (x.tone || 'serious').length + 3, 0) +
       '자\n다음 문장　' +
       todo[0].en
-    : '모두 저장했어요.'
+    : '현재 선택한 대상의 음원이 모두 준비됐어요.'
   $('pending').style.whiteSpace = 'pre-line'
   $('one').disabled = $('batch').disabled = busy || !todo.length
   for (const id of ['key', 'voice', 'add', 'backup', 'restore'])
@@ -287,6 +301,20 @@ async function azure(line, key, voice) {
 }
 async function storeClip(line, clip) {
   let old = state.latest
+  if (line.ready) {
+    if (!clip.voice || azureVoice(line)) throw Error('이미 생성된 음원입니다.')
+    const versions = state.azureVersions ||= []
+    versions.push({ id: line.id, voice: clip.voice })
+    state.latest = line.id
+    try {
+      await save([['azure-' + line.id, clip]])
+    } catch (e) {
+      versions.pop()
+      state.latest = old
+      throw e
+    }
+    return
+  }
   const previousVoice = line.voice
   if (clip.voice) line.voice = clip.voice
   line.ready = true
@@ -316,7 +344,7 @@ function planVoices(packs, work, choice) {
     const side = (l) => (dialogue ? roles.indexOf(l.speaker) % 2 : 0)
     const sign = (l) => (side(l) ? -1 : 1)
     const known = p.lines.find(
-      (l) => l.ready && ['Ava', 'Andrew'].includes(l.voice),
+      (l) => azureVoice(l),
     )
     const lines = p.lines.filter((l) => pending.has(l))
     if (!lines.length) continue
@@ -327,7 +355,7 @@ function planVoices(packs, work, choice) {
     }
     const weight = lines.reduce((sum, l) => sum + sign(l), 0)
     if (known) {
-      const direction = (known.voice === 'Ava' ? 1 : -1) * sign(known)
+      const direction = (azureVoice(known) === 'Ava' ? 1 : -1) * sign(known)
       for (const l of lines)
         plan.set(l, sign(l) * direction > 0 ? 'Ava' : 'Andrew')
       balance += weight * direction
@@ -359,8 +387,9 @@ async function generate(batch) {
     return statusMsg('East US 키를 입력하세요.')
   const allowApprox = batch && $('continueApprox').checked
   let estimated = 0
-  const work = batch ? queue() : queue().slice(0, 1)
-  const plan = planVoices(state.packs, work, voice)
+  const todo = generationQueue()
+  const work = batch ? todo : todo.slice(0, 1)
+  const plan = planVoices([...demos,...state.packs], work, voice)
   const ava = work.filter((l) => plan.get(l) === 'Ava').length
   const label =
     voice === 'random'
@@ -369,7 +398,7 @@ async function generate(batch) {
   if (
     !work.length ||
     !confirm(
-      label +
+      (work.length === 1 ? work[0].en + '\n' : '') + label +
         ' Omni로 ' +
         work.length +
         '문장을 생성할까요? Azure 사용료가 발생해요.' +
@@ -388,9 +417,10 @@ async function generate(batch) {
     for (const [i, x] of work.entries()) {
       if (cancel) break
       statusMsg(i + 1 + ' / ' + work.length + ' 합성 중 · 화면을 켜 두세요.')
-      if (await io(x.id)) throw Error('기존 저장본 발견 · 새로고침해 주세요.')
-      const clip = await azure(x, key, plan.get(x))
+      if (azureVoice(x) || await io(x.ready ? 'azure-' + x.id : x.id)) throw Error('기존 저장본 발견 · 새로고침해 주세요.')
+      const clip = await azure({ ...x, tone: x.tone || 'serious' }, key, plan.get(x))
       await storeClip(x, clip)
+      if (x === selectedLine) selectedLine = null
       updateManage()
       if (!clip.t) estimated++
       if (
@@ -423,6 +453,7 @@ async function generate(batch) {
   } catch (e) {
     statusMsg(e.message + ' 자동 재시도하지 않아요.')
   } finally {
+    $('includeExisting').checked = false
     $('continueApprox').checked = false
     $('key').value = ''
     busy = false
@@ -686,7 +717,8 @@ click('backup', async () => {
       files = { 'loop.json': fflate.strToU8(JSON.stringify(snapshot)) }
     for (const x of snapshot.packs
       .flatMap((p) => p.lines)
-      .filter((l) => l.ready)) {
+      .filter((l) => l.ready)
+      .concat((snapshot.azureVersions || []).map(v => ({id: 'azure-' + v.id})))) {
       const { pcm, ...info } = await io(x.id)
       files[x.id + '.pcm'] = new Uint8Array(pcm.buffer)
       files[x.id + '.json'] = fflate.strToU8(JSON.stringify(info))
@@ -781,6 +813,55 @@ async function restore(file) {
     )
     for (const p of demos)
       for (const l of p.lines) known.set(l.id, [p.id, l, 3.95])
+    async function restoreAudio(l, key) {
+      const pcm = new Int16Array(files[key + '.pcm']?.buffer),
+        v = read(key + '.json'),
+        len = pcm.length / hz
+      check(len > 0 && len <= 120)
+      if (v.t)
+        check(
+          v.t.length === tokens(l).length &&
+            v.t.every(
+              (n, i) =>
+                Number.isFinite(n) &&
+                n >= 0 &&
+                n < len &&
+                (!i || n > v.t[i - 1]) &&
+                v.ends[i] > n &&
+                Number.isFinite(v.ends[i]) &&
+                v.ends[i] <= len,
+            ),
+        )
+      if (['Ava', 'Andrew'].includes(v.voice)) l.voice = v.voice
+
+      if (!(await io(key)))
+        clips.push([
+          key,
+          {
+            pcm,
+            t: v.t,
+            ends: v.ends,
+            voice: v.voice,
+            anchors: Array.isArray(v.anchors)
+              ? v.anchors
+                  .filter(
+                    (a) => a && Number.isInteger(a.i) && Number.isFinite(a.s),
+                  )
+                  .slice(0, 600)
+              : [],
+          },
+        ])
+      else {
+        let old = allLines().find((x) => x.id === l.id)
+        check(old?.ready && old.en === l.en)
+        const prev = await io(key)
+        check(
+          prev.pcm.length === pcm.length &&
+            pcm.every((n, i) => prev.pcm[i] === n),
+        )
+      }
+      return len
+    }
     for (const p of data.packs) {
       check(
         safe(p.id) &&
@@ -790,66 +871,28 @@ async function restore(file) {
           p.lines.length <= 12,
       )
       ids.add(p.id)
-      let pending = false
       for (const l of p.lines) {
         validLine(l)
         check(safe(l.id) && !ids.has(l.id))
         ids.add(l.id)
-        if (!l.ready) {
-          pending = true
-          continue
-        }
-        check(!pending)
-        const pcm = new Int16Array(files[l.id + '.pcm']?.buffer),
-          v = read(l.id + '.json'),
-          len = pcm.length / hz
-        check(len > 0 && len <= 120)
-        if (v.t)
-          check(
-            v.t.length === tokens(l).length &&
-              v.t.every(
-                (n, i) =>
-                  Number.isFinite(n) &&
-                  n >= 0 &&
-                  n < len &&
-                  (!i || n > v.t[i - 1]) &&
-                  v.ends[i] > n &&
-                  Number.isFinite(v.ends[i]) &&
-                  v.ends[i] <= len,
-              ),
-          )
-        if (['Ava', 'Andrew'].includes(v.voice)) l.voice = v.voice
-        known.set(l.id, [p.id, l, len])
-        if (!(await io(l.id)))
-          clips.push([
-            l.id,
-            {
-              pcm,
-              t: v.t,
-              ends: v.ends,
-              voice: v.voice,
-              anchors: Array.isArray(v.anchors)
-                ? v.anchors
-                    .filter(
-                      (a) => a && Number.isInteger(a.i) && Number.isFinite(a.s),
-                    )
-                    .slice(0, 600)
-                : [],
-            },
-          ])
-        else {
-          let old = allLines().find((x) => x.id === l.id)
-          check(old?.ready && old.en === l.en)
-          const prev = await io(l.id)
-          check(
-            prev.pcm.length === pcm.length &&
-              pcm.every((n, i) => prev.pcm[i] === n),
-          )
-        }
+        if (!l.ready) continue
+        delete l.voice
+        known.set(l.id, [p.id, l, await restoreAudio(l, l.id)])
       }
     }
+    const lengths = new Map()
+    const versions = data.azureVersions ?? []
+    check(Array.isArray(versions))
+    for (const {id,voice} of versions) {
+      const line = known.get(id)?.[1]
+      check(line && !line.voice && !lengths.has(id) && ['Ava','Andrew'].includes(voice))
+      const copy = {...line}
+      lengths.set(id, await restoreAudio(copy, 'azure-' + id))
+      check(copy.voice === voice)
+    }
     for (const m of data.marks) {
-      const [pid, line, len] = known.get(m.lid) || []
+      const [pid, line, originalLength] = known.get(m.lid) || []
+      const len = m.variant ? lengths.get(m.lid) : originalLength
       check(
         safe(m.id) &&
           pid === m.pid &&
@@ -915,6 +958,9 @@ async function restore(file) {
         })
       }
     }
+    next.azureVersions ||= []
+    for (const {id,voice} of versions)
+      if (!variantFor(id)) next.azureVersions.push({id,voice})
     for (const m of data.marks)
       if (!next.marks.some((x) => x.id === m.id)) next.marks.push(m)
     next.readingTransfers=mergeReadingHistory(next.readingTransfers,data.readingTransfers)
@@ -929,6 +975,7 @@ async function restore(file) {
   toast('가져오기 완료')
 }
 $('file').onchange = async (e) => {
+  selectedLine = null
   const f = e.target.files[0]
   if (!f) return
   busy = true

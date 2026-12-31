@@ -34,6 +34,10 @@
             ><button id="counter" aria-label="문제 목록">목록</button>
           </div>
           <button id="title">불러오는 중…</button>
+          <div class="row savedPacks">
+            <button id="packStar" aria-pressed="false">☆ 문제 즐겨찾기</button>
+            <button id="savedPacks">즐겨찾기 목록</button>
+          </div>
           <div id="wave">
             <canvas></canvas>
             <div id="region" hidden></div>
@@ -60,8 +64,8 @@
           </div>
           <div class="row settings">
             <div>
-              <button id="minus">−</button><button id="speed">1.00×</button
-              ><button id="plus">＋</button>
+              <button id="minusBig" aria-label="0.25배 감소">−0.25</button><button id="minus" aria-label="0.1배 감소">−</button><button id="speed">1.00×</button
+              ><button id="plus" aria-label="0.1배 증가">＋</button><button id="plusBig" aria-label="0.25배 증가">＋0.25</button>
             </div>
             <div>
               <button id="whole">문제 전체</button
@@ -92,13 +96,36 @@
         </article>
       </section>
       <section id="review" hidden>
-        <h1>약점 복습</h1>
-        <div class="row">
-          <button id="short">약점 구간</button
-          ><button id="long">체크 문장</button
-          ><button id="stars">즐겨찾기</button>
-        </div>
-        <div id="list"></div>
+        <article class="player">
+          <div class="row"><span id="reviewCategory">직독직해</span><button id="checkList" aria-expanded="false">체크 목록</button></div>
+          <div id="reviewPicker" hidden>
+            <div class="row">
+              <button id="checked">체크한 줄</button><button id="short">약점 구간</button>
+              <button id="long">문장</button><button id="stars">즐겨찾기</button>
+            </div>
+            <div id="list"></div>
+          </div>
+          <h2 id="reviewTitle"></h2>
+          <div id="reviewControls" hidden>
+            <div id="reviewWave"><canvas width="800" height="184"></canvas></div>
+            <div class="row timing"><span id="reviewPos"></span><input type="range" id="reviewSeek" min="0" step=".01" aria-label="복습 재생 위치"><span id="reviewLen"></span></div>
+            <div class="row controls">
+              <button id="reviewStar" aria-label="항목 즐겨찾기"></button>
+              <button id="reviewPrev" aria-label="이전 항목"></button>
+              <button id="reviewPlay" aria-label="재생"></button>
+              <button id="reviewNext" aria-label="다음 항목"></button>
+              <button id="reviewRepeat" aria-label="반복"></button>
+            </div>
+            <div class="row settings"><div id="reviewSpeed"></div></div>
+          </div>
+        </article>
+        <article id="reviewScript" hidden>
+          <div class="row"><button id="reviewFold" role="switch">스크립트</button><button id="reviewKo">해석</button><button id="reviewRamp">자동 배속</button></div>
+          <div id="reviewText" class="english"></div><p id="reviewLiteral" class="info"></p>
+          <small id="reviewInfo"></small>
+          <div class="row reviewActions"><button data-task="test">시험</button><button data-task="open">연습에서 보기</button><button data-task="remove">체크 해제</button></div>
+          <button data-task="ask">AI 질문 · 이력</button>
+        </article>
       </section>
       <section id="exam" hidden>
         <h1>리스닝 시험</h1>
@@ -118,7 +145,7 @@
           <h2>Memory 독해 단어 전송</h2><p>Memory에서 발급한 전송 전용 코드만 입력하세요.</p><input id="readingToken" type="password" autocomplete="off" placeholder="Loop 전송 코드"><button id="readingSaveToken">코드 저장</button><button id="readingForgetToken">코드 삭제</button><div id="readingHistory"></div></article><article>
           <h2>Azure 음원 생성</h2>
           <p>
-            기본 고급 10문장과 추가한 문장을 순서대로 저장해요. East US · Dragon
+            문제 목록에서 한 문장을 선택하거나 여기서 일괄 생성하세요. East US · Dragon
             HD Omni
           </p>
           <select id="voice" aria-label="목소리">
@@ -133,7 +160,9 @@
             autocomplete="off"
             placeholder="East US Speech 키 · 저장 안 함"
           />
+          <label id="includeLabel"><input id="includeExisting" type="checkbox"> 기본 샘플과 가져온 음원도 생성 대상에 포함</label>
           <p id="pending"></p>
+          <button id="clearTarget" hidden>문장 선택 취소</button>
           <small
             >문장과 키는 Microsoft로 직접 전송돼요. 합성은 유료이며 중단하더라도
             요청한 분량이 과금될 수 있어요.</small

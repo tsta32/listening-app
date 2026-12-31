@@ -76,23 +76,27 @@ function wav(samples) {
   return new Blob([b, samples], { type: 'audio/wav' })
 }
 function library() {
-  return [...demos, ...state.packs.filter((p) => p.lines[0]?.ready)]
+  return [...demos, ...state.packs.filter((p) => p.lines.some(l => l.ready))]
 }
 function queue() {
   return state.packs.flatMap((p) => p.lines.filter((l) => !l.ready))
 }
-async function clipFor(x) {
+const variantFor = id => state.azureVersions?.find(v => v.id === id)
+const azureVoice = line => variantFor(line.id)?.voice ||
+  (line.ready && ['Ava','Andrew'].includes(line.voice) ? line.voice : null)
+async function clipFor(x, original = false) {
+  if (!original && variantFor(x.id)) return io('azure-' + x.id)
   if (!x.id.startsWith('demo')) return io(x.id)
   const buffer = await (await fetch(x.id.slice(4) + '.pcm')).arrayBuffer()
   return { pcm: new Int16Array(buffer), t: x.t, approx: true }
 }
-async function materialize(pack) {
+async function materialize(pack, originalId = null) {
   let count = 0,
     parts = [],
     rows = []
   for (const x of pack.lines) {
-    if (!x.ready) break
-    const c = await clipFor(x)
+    if (!x.ready) continue
+    const c = await clipFor(x, x.id === originalId)
     if (!c?.pcm.length) throw Error('저장 음원을 찾을 수 없어요.')
     if (!c.t) Object.assign(c, estimate(x, c))
     if (parts.length) count += hz * 0.28
@@ -101,6 +105,7 @@ async function materialize(pack) {
     count += c.pcm.length
     rows.push({
       ...x,
+      variant: x.id !== originalId && !!variantFor(x.id),
       s,
       e: count / hz,
       words: tokens(x),

@@ -712,3 +712,34 @@ dialog {border-color:#345775}
   #counter,#sentenceList {padding-inline:6px;font-size:12px}
   .settings div:first-child {width:65%}
 }
+
+.settings div:first-child {width:100%;display:grid;grid-template-columns:1.2fr 1fr 1.4fr 1fr 1.2fr}
+.settings div:first-child button {height:44px;min-width:0;padding:0;font-variant-numeric:tabular-nums}
+#minusBig,#plusBig {font-size:14px;color:var(--aqua)}
+#speed {font-size:16px}
+.lesson button[data-generate],#clearTarget {display:block;margin:8px 0 12px;padding:10px 14px;min-height:44px;color:var(--aqua);background:#123049}
+#includeLabel {display:block;margin:14px 0;font-size:14px}
+
+.chunk {position:relative;padding-left:34px;min-height:36px}
+.line .chunk input {position:absolute;left:0;top:0;width:23px;height:23px;accent-color:#25dfd9}
+.savedPacks {margin:0 0 12px}
+.savedPacks button,#checkList,#reviewPicker button {font-size:13px;min-height:40px;padding:7px 10px}
+#packStar[aria-pressed=true],#reviewStar {color:#ffda76}
+.savedEntry {display:block;text-align:left;width:100%;margin:6px 0;overflow-wrap:anywhere}
+.savedEntry[aria-pressed=true] {color:#64f6ef;box-shadow:inset 0 0 0 1px #25caca}
+#list {max-height:32vh;overflow:auto}
+#reviewPicker {padding:10px 0}
+#reviewPicker .row,.reviewActions {flex-wrap:wrap;gap:5px}
+#reviewCategory {color:#a9c4d9;font-size:13px}
+#reviewTitle {font-size:22px;margin:12px 0}
+#reviewWave {height:92px;cursor:pointer}
+#reviewSeek {min-width:0;flex:1;accent-color:#24e5e8}
+#reviewPlay {background:var(--aqua);color:#041828;border-radius:50%;width:62px;height:62px}
+#reviewPlay svg,#reviewPrev svg,#reviewNext svg {fill:currentColor}
+#reviewRepeat.on {background:#16dada;color:#041828}
+#reviewSpeed button {font-size:16px}
+#reviewSpeed button:first-child,#reviewSpeed button:last-child {font-size:14px}
+#reviewScript button {font-size:14px;padding:7px 10px;min-height:42px}
+#reviewText {color:#94c6ff;font-weight:700;margin-top:19px;overflow-wrap:anywhere}
+#reviewLiteral {font-size:16px}
+.reviewActions {margin:14px 0}
