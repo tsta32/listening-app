@@ -602,3 +602,40 @@ mark {
 #readingTools[hidden]{display:none;}
 #readingHistory p{overflow-wrap:anywhere;}
 
+
+#counter, #sentenceList {
+  flex-shrink: 0;
+  min-height: 44px;
+  background: #203955;
+  padding: 0 10px;
+  font: 600 14px system-ui;
+}
+#fold {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  font-size: 19px;
+}
+#fold::after {
+  content: '';
+  width: 42px;
+  height: 24px;
+  border-radius: 16px;
+  background: radial-gradient(circle at 12px center, white 9px, transparent 10px) #41536b;
+}
+#fold[aria-checked=true]::after {
+  background: radial-gradient(circle at 30px center, white 9px, transparent 10px) #146ed8;
+}
+#scriptActions { margin-top: 8px; }
+#scriptActions[hidden] { display: none; }
+#sentenceChoices button {
+  display: block;
+  width: 100%;
+  text-align: left;
+  line-height: 1.5;
+  margin-top: 6px;
+  min-height: 46px;
+  overflow-wrap: anywhere;
+}
+#sentenceChoices small { display: block; color: inherit; opacity: .85; }
