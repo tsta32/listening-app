@@ -1,1 +1,22 @@
-<svg width="512" height="512" viewBox="0 0 512 512" xmlns="http://www.w3.org/2000/svg"><rect width="512" height="512" rx="130" fill="#143760"/><g stroke="#deedff" stroke-width="34" stroke-linecap="round"><path d="M88 228v56M171 162v188M256 195v122M424 218v76"/><path stroke="#ff5462" d="M340 102v308"/></g></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+<defs>
+ <radialGradient id="navy" cx=".43" cy=".15" r=".95">
+  <stop stop-color="#162353"/><stop offset=".54" stop-color="#061134"/><stop offset="1" stop-color="#020624"/>
+ </radialGradient>
+ <linearGradient id="back" x1="0" y1="0" x2="0.15" y2="1">
+  <stop stop-color="#01929e"/><stop offset=".32" stop-color="#46f3ea"/><stop offset=".56" stop-color="#0095aa"/><stop offset=".72" stop-color="#005574"/><stop offset="1" stop-color="#08cdd3"/>
+ </linearGradient>
+ <linearGradient id="face" x1="0" y1="1" x2=".92" y2="0">
+  <stop stop-color="#006c87"/><stop offset=".24" stop-color="#00b4c4"/><stop offset=".54" stop-color="#11e9de"/><stop offset=".76" stop-color="#54f7ed"/><stop offset="1" stop-color="#00a8c0"/>
+ </linearGradient>
+ <linearGradient id="side" x1="0" y1="0" x2="0" y2="1">
+  <stop stop-color="#065174"/><stop offset="1" stop-color="#01d3cf"/>
+ </linearGradient>
+</defs>
+<rect width="512" height="512" fill="url(#navy)"/>
+<path fill="url(#side)" d="M44 256C44 195 77 149 139 149V212C80 212 64 294 130 306L138 363C80 363 44 316 44 256Z"/>
+<path fill="url(#side)" transform="rotate(180 256 256)" d="M44 256C44 195 77 149 139 149V212C80 212 64 294 130 306L138 363C80 363 44 316 44 256Z"/>
+<path fill="url(#back)" d="M44 256C44 193 82 143 142 143C235 143 307 302 388 302C426 302 455 278 467 242C472 313 428 369 369 369C279 369 206 210 124 210C84 210 58 234 45 267Z"/>
+<path fill="url(#face)" d="M45 245C58 278 84 302 124 302C206 302 279 143 369 143C428 143 472 199 467 270C455 234 426 210 388 210C307 210 235 369 142 369C82 369 40 317 45 245Z"/>
+<path d="M47 250C62 282 87 303 124 303C206 303 279 144 369 144C416 144 446 177 457 205" fill="none" stroke="#a7fff8" opacity=".64" stroke-width="2"/>
+</svg>

@@ -407,12 +407,12 @@ function paint() {
     w = canvas.width,
     h = canvas.height
   ctx.clearRect(0, 0, w, h)
-  ctx.lineWidth = (w / peaks.length) * 0.57
+  ctx.lineWidth = (w / peaks.length) * 0.63
   ctx.lineCap = 'round'
   peaks.forEach((v, i) => {
     let x = ((i + 0.5) * w) / peaks.length,
       y = 2 + v * h * 0.43
-    ctx.strokeStyle = x <= w * f ? '#deebff' : '#6089b4'
+    ctx.strokeStyle = x <= w * f ? '#19e8e7' : '#527599'
     ctx.beginPath()
     ctx.moveTo(x, h / 2 - y)
     ctx.lineTo(x, h / 2 + y)
