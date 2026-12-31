@@ -27,6 +27,11 @@ const tabs = ['practice', 'review', 'exam', 'manage'],
   audio = new Audio(),
   canvas = document.querySelector('canvas'),
   ctx = canvas.getContext('2d')
+const scriptKey = 'loop.practice.scriptHidden'
+function scriptHidden() {
+  try { return localStorage.getItem(scriptKey) === '1' }
+  catch { return false }
+}
 let page = 0,
   pack,
   rows = [],
@@ -36,7 +41,7 @@ let page = 0,
   single = false,
   repeat = false,
   translate = false,
-  fold = false,
+  fold = scriptHidden(),
   selecting = false,
   anchor = null,
   range = null,
@@ -157,7 +162,7 @@ async function loadPack(id, position = 0) {
         describePack(p).domain,
         describePack(p).status,
       ].join(' · ')
-  $('counter').textContent =
+  $('counter').textContent = '문제 목록 · ' +
     String(list.indexOf(p) + 1).padStart(2, '0') +
     ' / ' +
     String(list.length).padStart(2, '0')
@@ -248,6 +253,7 @@ function catalog() {
   ]
   sheet(
     '문제 목록',
+    '<input id="lessonQuery" type="search" aria-label="문제 검색" placeholder="제목 또는 문장 검색">' +
     '<div class="catalogFilters">' +
       filters.map((f) => controls(...f)).join('') +
       '</div><div id="catalogList"></div>',
@@ -260,14 +266,17 @@ function catalog() {
         ready === p.lines.length ? 'done' : 'waiting'
       return `<div class="lesson"><button class="entry" data-pack="${items.findIndex((item) => item.p === p)}"><b class="${badge}">${status === '기본 음원' ? '샘플' : '음원 ' + ready + '/' + p.lines.length}</b>${esc(p.title)}<span>${[kind, domain, topic].filter(Boolean).map(esc).join(' · ')}${play ? '　▶' : ''}</span></button><details><summary>문장별 음원 상태</summary>${p.lines.map((l) => '<p><b class="' + (l.ready ? 'done' : 'waiting') + '">' + (l.ready ? (status === '기본 음원' ? '기본' : '생성 완료') : '음원 없음') + '</b> ' + esc([l.speaker, l.voice].filter(Boolean).join(' · ')) + ' ' + esc(l.en) + '</p>').join('')}</details></div>`
     }
-    const visible = items.filter((item) =>
+    const query = $('lessonQuery').value.trim().toLowerCase()
+    const matches = ({p}) => !query || p.title.toLowerCase().includes(query) ||
+      p.lines.some(l => [l.en, l.ko].join(' ').toLowerCase().includes(query))
+    const visible = items.filter((item) => matches(item) &&
       item.status !== '기본 음원' &&
       Object.entries(catalogFilter).every(([key, value]) => !value || item[key] === value),
     )
-    const samples = items.filter((item) => item.status === '기본 음원')
+    const samples = items.filter((item) => matches(item) && item.status === '기본 음원')
     $('catalogList').innerHTML =
       (visible.map(row).join('') || '<p>조건에 맞는 문제가 없어요. 다른 필터를 골라보세요.</p>') +
-      (samples.length ? '<details class="samplePacks"><summary>기본 샘플 · ' +
+      (samples.length ? '<details class="samplePacks"' + (query ? ' open' : '') + '><summary>기본 샘플 · ' +
         samples.length + '문제</summary>' + samples.map(row).join('') + '</details>' : '')
   }
   for (const [key, , choices] of filters) {
@@ -277,6 +286,7 @@ function catalog() {
       render()
     }
   }
+  $('lessonQuery').oninput = render
   $('catalogList').onclick = (e) => {
     const button = e.target.closest('button[data-pack]')
     if (!button) return
@@ -423,6 +433,8 @@ function paint() {
   on('ko', translate)
   const i = at(t),
     j = indexAt(rows[i], t)
+  const caption = '문장 목록 · ' + (i + 1) + '/' + rows.length
+  if ($('sentenceList').textContent !== caption) $('sentenceList').textContent = caption
   const line = $('line' + i)
   if (!line?.classList.contains('current')) {
     document.querySelector('.current')?.classList.remove('current')
@@ -517,7 +529,7 @@ function renderReadingControls(){
 click('readingSelect',()=>{
   if(!ready||readingBusy)return
   const enable=!readingMode
-  pause();reset();readingMode=enable;fold=false;renderLines()
+  pause();reset();readingMode=enable;renderLines()
 })
 click('readingPhrase',()=>{
   if(readingBusy)return
@@ -594,7 +606,9 @@ function renderLines() {
   const z = tuple()
   renderReadingControls()
   $('lines').hidden = fold
-  $('fold').textContent = '스크립트 ' + (fold ? '＋' : '')
+  $('fold').setAttribute('aria-checked', String(!fold))
+  $('scriptActions').hidden = fold
+  $('sentenceList').disabled = !rows.length
   $('lines').innerHTML = rows
     .map((r, i) => {
       const marks = state.marks.filter((m) => m.lid === r.id)
@@ -750,11 +764,40 @@ $('lines').onclick = (e) => {
 }
 click('ko', () => {
   translate = !translate
-  fold = false
+
   renderLines()
+})
+click('sentenceList', () => {
+  if (!ready || !rows.length) return
+  const current = at(now()), source = rows
+  sheet('문장 목록', '<div id="sentenceChoices">' + rows.map((r, i) =>
+    '<button data-index="' + i + '"' + (i === current ? ' class="on" aria-current="true"' : '') +
+    '><small>' + (i + 1) + '번 · ' + fmt(r.s) + (r.speaker ? ' · ' + esc(r.speaker) : '') +
+    '</small>' + (fold ? '' : esc(r.words.join(' '))) + '</button>'
+  ).join('') + '</div>')
+  const choices = $('sentenceChoices')
+  choices.querySelector('[aria-current]')?.scrollIntoView({block: 'nearest'})
+  choices.onclick = e => {
+    const button = e.target.closest('button[data-index]')
+    if (!button || !ready || rows !== source) return
+    const row = rows[Number(button.dataset.index)]
+    closeSheet()
+    pause()
+    reset()
+    seek(row.s)
+    renderLines()
+    play(single ? row.s : 0, single ? row.e : duration, repeat, row.s)
+  }
 })
 click('fold', () => {
   fold = !fold
+  if (fold) {
+    readingReset()
+    selecting = false
+    anchor = null
+  }
+  try { localStorage.setItem(scriptKey, fold ? '1' : '0') }
+  catch { toast('이 기기에 표시 설정을 저장하지 못했어요.') }
   renderLines()
 })
 click('select', () => {
@@ -762,7 +805,7 @@ click('select', () => {
   let enable = !selecting
   reset()
   selecting = enable
-  fold = false
+
   renderLines()
 })
 click('ab', () => {
@@ -773,7 +816,7 @@ click('ab', () => {
       r = rows[i],
       a = Math.min(now(), r.e - 0.2)
     range = { i, a, b: Math.min(r.e, a + 2.5) }
-    fold = false
+
     anchor = null
   }
   renderLines()
@@ -953,7 +996,7 @@ function review() {
       await loadPack(m.pid)
       let i = rows.findIndex((x) => x.id === m.lid),
         r = rows[i]
-      fold = false
+
       if (!m.full) range = { i, a: r.s + m.a, b: r.s + m.b }
       else single = true
       seek(r.s + m.a)
