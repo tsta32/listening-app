@@ -124,24 +124,30 @@ function seek(t) {
   audio.currentTime = Math.min(duration, Math.max(0, t))
   paint()
 }
+const autoRates = [0.5, 0.625, 0.75, 0.875, 1]
+function applySpeed() {
+  const value = range?.chunk && ramp ? autoRates[range.step] : rate
+  audio.playbackRate = value
+  $('speed').textContent = value.toFixed(3).replace(/0$/, '') + '×'
+}
 function reset() {
   if (range?.chunk) {
     audio.playbackRate = rate
-    $('speed').textContent = rate.toFixed(2) + '×'
+    $('speed').textContent = rate.toFixed(3).replace(/0$/, '') + '×'
   }
   readingReset()
   range = null
   anchor = null
   selecting = false
 }
-async function loadPack(id, position = 0) {
+async function loadPack(id, position = 0, originalId = null) {
   const n = ++loadId
   pause()
   reset()
   ready = false
   const list = library(),
     p = list.find((x) => x.id === id) || list[0]
-  const obj = await materialize(p)
+  const obj = await materialize(p, originalId)
   if (n !== loadId) return
   pack = p
   rows = obj.rows
@@ -160,7 +166,7 @@ async function loadPack(id, position = 0) {
   audio.playbackRate = rate
   $('title').textContent = pack.title
   $('category').textContent = pack.id.startsWith('sample')
-    ? '업무 영어 · 기본 음원'
+    ? '업무 영어 · 기본 샘플'
     : [
         describePack(p).kind,
         describePack(p).domain,
@@ -262,13 +268,22 @@ function catalog() {
       filters.map((f) => controls(...f)).join('') +
       '</div><div id="catalogList"></div>',
   )
+  const lineIndexes = new Map(allLines().map((l,i) => [l,i]))
+  function lineStatus(l) {
+    const voice = azureVoice(l)
+    const label = voice ? 'Azure · ' + voice : !l.ready ? '음원 없음' :
+      l.id.startsWith('demo') ? '기본 음원' : '가져온 음원'
+    const action = voice ? '' : '<button data-generate="' + lineIndexes.get(l) + '">Azure 생성</button>'
+    return '<p><b class="' + (voice ? 'done' : 'waiting') + '">' + label +
+      '</b> ' + esc([l.speaker,l.en].filter(Boolean).join(' · ')) + action + '</p>'
+  }
   function render() {
     function row({ p, kind, domain, topic, status }) {
       const ready = p.lines.filter((l) => l.ready).length
       const play = ready > 0
       const badge = status === '기본 음원' ? 'demo' : ready === 0 ? 'empty' :
         ready === p.lines.length ? 'done' : 'waiting'
-      return `<div class="lesson"><button class="entry" data-pack="${items.findIndex((item) => item.p === p)}"><b class="${badge}">${status === '기본 음원' ? '샘플' : '음원 ' + ready + '/' + p.lines.length}</b>${esc(p.title)}<span>${[kind, domain, topic].filter(Boolean).map(esc).join(' · ')}${play ? '　▶' : ''}</span></button><details><summary>문장별 음원 상태</summary>${p.lines.map((l) => '<p><b class="' + (l.ready ? 'done' : 'waiting') + '">' + (l.ready ? (status === '기본 음원' ? '기본' : '생성 완료') : '음원 없음') + '</b> ' + esc([l.speaker, l.voice].filter(Boolean).join(' · ')) + ' ' + esc(l.en) + '</p>').join('')}</details></div>`
+      return `<div class="lesson"><button class="entry" data-pack="${items.findIndex((item) => item.p === p)}"><b class="${badge}">${status === '기본 음원' ? '샘플' : '음원 ' + ready + '/' + p.lines.length}</b>${esc(p.title)}<span>${[kind, domain, topic].filter(Boolean).map(esc).join(' · ')}${play ? '　▶' : ''}</span></button><details><summary>문장별 음원 상태</summary>${p.lines.map(lineStatus).join('')}}</details></div>`
     }
     const query = $('lessonQuery').value.trim().toLowerCase()
     const matches = ({p}) => !query || p.title.toLowerCase().includes(query) ||
@@ -292,10 +307,21 @@ function catalog() {
   }
   $('lessonQuery').oninput = render
   $('catalogList').onclick = (e) => {
+    const target = e.target.closest('button[data-generate]')
+    if (target) {
+      const line = allLines()[Number(target.dataset.generate)]
+      if (busy || !line || !lineIndexes.has(line) || azureVoice(line)) return toast('생성 상태를 다시 확인하세요.')
+      selectedLine = line
+      closeSheet()
+      go(3)
+      statusMsg('')
+      $('key').scrollIntoView({block:'center'})
+      return
+    }
     const button = e.target.closest('button[data-pack]')
     if (!button) return
     const p = items[Number(button.dataset.pack)].p
-    if (!p.lines[0].ready) {
+    if (!p.lines.some(l => l.ready)) {
       const d = button.nextElementSibling
       d.open = !d.open
       return
@@ -311,7 +337,7 @@ function play(a, b, loop = repeat, start = a) {
   if (!ready) return
   if (now() < a || now() >= b - 0.01 || start !== now()) seek(start)
   run = { a, b, loop }
-  audio.playbackRate = rate
+  applySpeed()
   audio.play().catch((e) => {
     if (e.name !== 'AbortError') {
       pause()
@@ -323,9 +349,9 @@ function finish() {
   if (!run) return
   const { a, loop } = run
   if (loop) {
-    if (range?.chunk && ramp && audio.playbackRate < 1) {
-      audio.playbackRate = Math.min(1, Math.round(audio.playbackRate * 20 + 1) / 20)
-      $('speed').textContent = audio.playbackRate.toFixed(2) + '×'
+    if (range?.chunk && ramp) {
+      range.step = Math.min(range.step + 1, autoRates.length - 1)
+      applySpeed()
     }
     seek(a)
     if (audio.paused) audio.play().catch(pause)
@@ -361,14 +387,17 @@ click('repeat', () => {
   paint()
 })
 for (const [id, k] of [
-  ['minus', -1],
-  ['plus', 1],
-  ['speed', 0],
+  ['minusBig', -250], ['minus', -100],
+  ['plusBig', 250], ['plus', 100], ['speed', 0],
 ])
   click(id, () => {
-    rate = k ? Math.max(0.5, Math.min(2.5, Math.round(rate * 20 + k) / 20)) : 1
-    audio.playbackRate = rate
-    $('speed').textContent = rate.toFixed(2) + '×'
+    const base = range?.chunk && ramp ? autoRates[range.step] : rate
+    rate = k ? Math.max(500, Math.min(2500, Math.round(base * 1000) + k)) / 1000 : 1
+    if (range?.chunk && ramp) {
+      ramp = false
+      renderLines()
+    }
+    applySpeed()
   })
 for (const id of ['whole', 'single'])
   click(id, () => {
@@ -636,9 +665,9 @@ for (const key of ['chunks','literal','ramp']) click(key, () => {
   } else if (key === 'literal') literal = !literal
   else {
     ramp = !ramp
-    if (!ramp && range?.chunk) {
-      audio.playbackRate = rate
-      $('speed').textContent = rate.toFixed(2) + '×'
+    if (range?.chunk) {
+      range.step = 0
+      applySpeed()
     }
   }
   if (key !== 'ramp') {
@@ -666,7 +695,7 @@ function repeatChunk(node) {
   if (!(b > a)) return toast('단어 시점이 없어 A–B로 지정해 주세요.')
   pause()
   reset()
-  range = { i, lo, hi, a, b, chunk:true }
+  range = { i, lo, hi, a, b, chunk:true, step:0 }
   seek(a)
   renderLines()
   play(a,b,true)
@@ -685,7 +714,7 @@ function renderLines() {
   }
   $('chunkHint').textContent = rows.some(r => !chunksFor(r))
     ? '직역이 없는 문장은 관리에서 기존 문장 직독직해용 복사로 보충하세요.'
-    : '구절을 누르면 반복, 다시 누르면 해제 · 자동 배속은 반복마다 +0.05×씩 최대 1.00×'
+    : '구절을 누르면 반복, 다시 누르면 해제 · 자동 배속 0.5 → 0.625 → 0.75 → 0.875 → 1×'
   $('sentenceList').disabled = !rows.length
   $('lines').innerHTML = rows
     .map((r, i) => {
@@ -768,7 +797,7 @@ function mark(z) {
         ? m.start === z.start && m.end === z.end
         : Math.abs(z.a - m.a) < 0.01 && Math.abs(z.b - m.b) < 0.01))
   if (state.marks.some(same)) return toast('이미 저장된 구간이에요.')
-  state.marks.push({ ...z, id: uid() })
+  state.marks.push({ ...z, id: uid(), variant: rows.find(r => r.id === z.lid)?.variant })
   save().then(() => toast(z.full ? '문장 체크 완료' : '약점 구간 저장 완료'))
 }
 $('lines').onchange = (e) => {
@@ -983,7 +1012,7 @@ async function listen(m, button, entire = false) {
   playingButton = button
   const n = serial
   try {
-    const { pcm } = await clipFor(source(m))
+    const { pcm } = await clipFor(source(m), !m.line && !m.variant)
     if (n !== serial) return
     sample.src = URL.createObjectURL(
       wav(
@@ -1072,7 +1101,7 @@ function review() {
     }
     if (task === 'open') {
       go(0)
-      await loadPack(m.pid)
+      await loadPack(m.pid, 0, m.variant ? null : m.lid)
       let i = rows.findIndex((x) => x.id === m.lid),
         r = rows[i]
 
@@ -1927,8 +1956,9 @@ function go(n) {
   })
   if (!n) {
     renderLines()
-    if (pack.lines.filter((x) => x.ready).length > rows.length)
-      loadPack(pack.id, now())
+    if (pack.lines.filter((x) => x.ready).length !== rows.length ||
+        rows.some(r => r.variant !== !!variantFor(r.id)))
+      loadPack(pack.id)
   }
   if (n === 1) review()
   if (n === 2) quiz()

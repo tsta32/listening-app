@@ -712,3 +712,10 @@ dialog {border-color:#345775}
   #counter,#sentenceList {padding-inline:6px;font-size:12px}
   .settings div:first-child {width:65%}
 }
+
+.settings div:first-child {width:100%;display:grid;grid-template-columns:1.2fr 1fr 1.4fr 1fr 1.2fr}
+.settings div:first-child button {height:44px;min-width:0;padding:0;font-variant-numeric:tabular-nums}
+#minusBig,#plusBig {font-size:14px;color:var(--aqua)}
+#speed {font-size:16px}
+.lesson button[data-generate],#clearTarget {display:block;margin:8px 0 12px;padding:10px 14px;min-height:44px;color:var(--aqua);background:#123049}
+#includeLabel {display:block;margin:14px 0;font-size:14px}

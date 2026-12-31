@@ -41,18 +41,26 @@ const { chromium } = require('playwright'),
     assert(await ev('chunkMode && !literal && !ramp'))
     await click('#literal')
     assert.equal(await p.locator('#line0 .chunk small').count(),3)
+    await click('#minusBig')
+    assert(await ev('rate===0.75'))
+    await click('#plusBig')
+    assert(await ev('rate===1'))
     await click('#minus')
     await click('#minus')
     await click('#ramp')
     await click('#w0-1')
     await wait('run?.loop && range.chunk && !audio.paused')
     await wait("!!document.querySelector('#line0 .sounding')")
-    await ev('finish()')
-    assert(await ev('audio.playbackRate===0.95 && rate===0.9'))
+    assert.deepEqual(await ev('Array.from({length:6},(_,i)=>{if(i) finish();return audio.playbackRate})'),[.5,.625,.75,.875,1,1])
     await click('#w0-1')
-    assert(await ev('!range && audio.playbackRate===0.9'))
+    assert(await ev('!range && audio.playbackRate===0.8'))
     await click('#speed')
-    await click('#ramp')
+    await click('#w0-1')
+    await ev('finish()')
+    await click('#plus')
+    assert(await ev('!ramp && rate===0.725 && audio.playbackRate===0.725'))
+    await click('#w0-1')
+    await click('#speed')
     assert(await ev('document.documentElement.scrollWidth <= innerWidth'))
     // Transfer requests are entirely mocked. No real token or user data.
     let transferTries=0,transferIds=[]
@@ -219,10 +227,28 @@ const { chromium } = require('playwright'),
       ),
     )
     await ev(
-      "azure=async()=>({pcm:new Int16Array(48000).fill(1000)});$('key').value='not-a-real-key-000000'",
+      "azure=async(x,k,voice)=>({voice,pcm:new Int16Array(48000).fill(1000)});$('key').value='not-a-real-key-000000'",
     )
     await click('#one')
     await wait('countClips()===1&&!busy')
+    await ev('go(0); catalog()')
+    await click('.samplePacks > summary')
+    await click('.samplePacks .lesson:first-of-type summary')
+    await click('[data-generate="0"]')
+    assert(await ev("selectedLine.id === 'demo0' && $('batch').hidden"))
+    await p.fill('#key','not-a-real-key-000000')
+    await click('#one')
+    await wait('countClips()===2&&!busy')
+    assert(await ev('(async()=> (await clipFor(demos[0].lines[0])).pcm.length===48000 && (await clipFor(demos[0].lines[0],true)).pcm.length===94800)()'))
+    await click('#includeExisting')
+    assert(await ev("generationQueue().length===19 && !generationQueue().some(azureVoice)"))
+    await click('#includeExisting')
+    await ev(`state.packs.push({id:uid(),title:'순서',lines:['First one.','Second one.'].map(en=>({en,ko:'예시',tone:'serious',id:uid()}))})
+      selectedLine=state.packs.at(-1).lines[1]; updateManage()`)
+    await p.fill('#key','not-a-real-key-000000')
+    await click('#one')
+    await wait('countClips()===3&&!busy')
+    assert(await ev("(async()=> (await materialize(state.packs.at(-1))).rows[0].en==='Second one.')()"))
     const download = p.waitForEvent('download')
     await click('#backup')
     const path = await (await download).path()
@@ -232,7 +258,7 @@ const { chromium } = require('playwright'),
     await c.setOffline(true)
     await p.reload()
     await wait('ready')
-    assert(await ev('countClips()===1&&state.marks.length===3'))
+    assert(await ev('countClips()===3&&state.marks.length===3'))
     await click('#play')
     await wait('audio.currentTime>.1')
     const d = await b.newPage()
@@ -242,7 +268,7 @@ const { chromium } = require('playwright'),
     await d.waitForFunction(() => ready)
     await d.setInputFiles('#file', path)
     await d.waitForFunction(
-      () => countClips() === 1 && state.marks.length === 3,
+      () => countClips() === 3 && !!azureVoice(demos[0].lines[0]) && state.packs.at(-1).lines[1].ready && state.marks.length === 3,
     )
     assert(
       await d.evaluate(
