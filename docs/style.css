@@ -750,3 +750,30 @@ dialog {border-color:#345775}
 .conversionEntry span {flex:1;overflow-wrap:anywhere}
 #conversionItems {margin:10px 0}
 #conversionCount {cursor:pointer;padding:8px 0}
+
+/* All meaning units in the current sentence stay visible during dictation. */
+.chunkQuizTop {align-items:center;margin:12px 0 6px;gap:10px}
+#question .chunkQuizTop button {flex:0 0 auto;padding:10px 12px}
+#chunkProgress {font-size:14px;color:#a9c4d9;margin-left:auto}
+.chunkQuizRow {--unit-color:#94c6ff;padding:13px 10px;margin:8px 0 12px;border:1px solid #254459;border-radius:14px}
+.chunkQuizRow:nth-child(5n+2){--unit-color:#8debb7}
+.chunkQuizRow:nth-child(5n+3){--unit-color:#ffda70}
+.chunkQuizRow:nth-child(5n+4){--unit-color:#cbb8ff}
+.chunkQuizRow:nth-child(5n+5){--unit-color:#ffc18b}
+.chunkQuizRow.activeChunkQuiz {border-color:#24d5db;background:#102c3b}
+.chunkQuizActions {display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.chunkQuizActions button {font-size:13px;min-height:38px;padding:8px 10px}
+.chunkQuizActions [data-row-star] {margin-left:auto;color:#ffda75}
+#paper .chunkQuizWords {margin:8px 0;color:var(--unit-color);line-height:1.75;overflow-wrap:anywhere}
+#paper .chunkQuizRow input.part {border-bottom-color:var(--unit-color);font-size:17px;max-width:100%;color:#e7f3ff}
+#paper .chunkQuizRow input.part::placeholder {color:var(--unit-color);opacity:.75}
+.chunkQuizMeaning {font-size:15px;color:#afc1d7;line-height:1.55;margin:8px 0}
+.chunkQuizFoot {display:flex;align-items:center;justify-content:space-between;gap:8px}
+.chunkQuizFoot button {min-height:40px;padding:8px 14px}
+#paper .chunkQuizFoot .info {margin:4px 0;font-size:12px}
+.chunkQuizRow[data-verdict=correct] {border-color:#70c99a}
+.chunkQuizRow[data-verdict=wrong] {border-color:#d58982}
+.chunkWordRight {color:#9decab}
+.chunkWordWrong {color:#ffaaa6}
+.chunkYourAnswer {font-size:15px;overflow-wrap:anywhere;color:#ffbeb9;margin:8px 0}
+#nextChunkSentence {width:100%;padding:15px;margin-top:12px}
