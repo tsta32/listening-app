@@ -3,6 +3,8 @@ const paths = {
   gear: 'M4 7H9M13 7H20M4 17H13M17 17H20M9 4V10H13V4ZM13 14V20H17V14Z',
   prev: 'M5 5V19M19 5L8 12L19 19Z',
   next: 'M19 5V19M5 5L16 12L5 19Z',
+  first: 'M11 5L2 12L11 19ZM22 5L13 12L22 19Z',
+  last: 'M2 5L11 12L2 19ZM13 5L22 12L13 19Z',
   play: 'M7 4L20 12L7 20Z',
   pause: 'M6 5H9V19H6ZM15 5H18V19H15Z',
   repeat:
@@ -16,7 +18,7 @@ const icon = (k) =>
   '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="' +
   paths[k] +
   '" ' +
-  (['prev', 'next', 'play', 'pause'].includes(k) ? 'fill="currentColor"' : '') +
+  (['prev', 'next', 'first', 'last', 'play', 'pause'].includes(k) ? 'fill="currentColor"' : '') +
   '/></svg>'
 const click = (id, fn) => ($(id).onclick = fn),
   on = (id, x) => $(id).classList.toggle('on', !!x),
@@ -28,6 +30,8 @@ const tabs = ['practice', 'review', 'exam', 'manage'],
   canvas = document.querySelector('canvas'),
   ctx = canvas.getContext('2d')
 const scriptKey = 'loop.practice.scriptHidden'
+const practiceUnitKey='loop.practice.unit.v1'
+function practiceSingle(){try{return localStorage.getItem(practiceUnitKey)==='sentence'}catch{return false}}
 function scriptHidden() {
   try { return localStorage.getItem(scriptKey) === '1' }
   catch { return false }
@@ -38,7 +42,7 @@ let page = 0,
   duration = 0,
   peaks = [],
   rate = 1,
-  single = false,
+  single = practiceSingle(),
   repeat = false,
   translate = false,
   fold = scriptHidden(),
@@ -447,7 +451,8 @@ for (const id of ['whole', 'single'])
     pause()
     reset()
     single = id === 'single'
-    if (single) seek(rows[at(now())].s)
+    try{localStorage.setItem(practiceUnitKey,single?'sentence':'whole')}catch{toast('재생 단위를 저장하지 못했어요.')}
+    if (single&&ready) seek(rows[at(now())].s)
     renderLines()
   })
 for (const [id, d] of [
@@ -1279,6 +1284,13 @@ for (const [id,d] of [['reviewPrev',-1],['reviewNext',1]]) {
   click(id, () => {
     const i = (reviewItems.indexOf(currentMark)+d+reviewItems.length)%reviewItems.length
     selectReview(reviewItems[i],!reviewAudio.paused)
+  })
+}
+for(const [id,last] of [['reviewFirst',false],['reviewLast',true]]){
+  $(id).innerHTML=icon(last?'last':'first')
+  click(id,()=>{
+    const target=last?reviewItems.at(-1):reviewItems[0]
+    if(target&&target!==currentMark)selectReview(target,!reviewAudio.paused)
   })
 }
 $('reviewRepeat').innerHTML = icon('repeat')
@@ -2138,7 +2150,7 @@ function renderChunkQuiz(group, count, due, fav) {
   const whole = {id:'whole:'+line.id, line}
   paper.innerHTML = `
   <div class="row"><button class="blue" id="listen">${singleUnit?'▶ 구절 듣기':'▶ 문장 듣기'}</button><select id="studySpeed" aria-label="시험 배속">${[.5,.625,.75,.875,1,1.25].map(x=>'<option '+(x===studySpeed?'selected':'')+' value="'+x+'">'+x+'×</option>').join('')}</select><span>${q+1} / ${count}</span></div>
-  <div class="row chunkQuizTop"><button id="chunkQuizKo" aria-pressed="${chunkQuizTranslation}">해석 표시</button>
+  <div class="row chunkQuizTop"><button id="chunkQuizKo" aria-pressed="${chunkQuizTranslation}">해석 표시</button>${singleReview?'<button id="studyRamp" aria-pressed="false">자동 배속</button>':''}
   <span id="chunkProgress" role="status">0 / ${group.parts.length}줄 채점</span></div>
   <div id="chunkRows"></div>
   <details id="chunkVoice" class="info"><summary>녹음 · 음성 키</summary>
@@ -2146,7 +2158,6 @@ function renderChunkQuiz(group, count, due, fav) {
   <fieldset id="voiceOptions" class="info" style="border:none;padding:0;min-width:0"><input hidden type="password" autocomplete="off" id="voiceCode" placeholder="메모리앱 음성 전용 키"></fieldset>
   <textarea id="answer" hidden></textarea><button id="grade" hidden>채점</button><div id="take"></div></details>
   <button class="blue" id="nextChunkSentence" disabled>다음 문장</button>`
-  $('studySpeed').onchange=()=>{studySpeed=Number($('studySpeed').value);sample.playbackRate=studySpeed}
   if(session)$('nextChunkSentence').textContent=q+1===count?'완료':singleUnit?'다음 구절':'다음 문장'
   const rows = group.parts.map((m,i) => {
     const expected = excerpt(m)
@@ -2255,7 +2266,7 @@ function renderChunkQuiz(group, count, due, fav) {
   }
   function submit(row, transcript, scores='') {
     if (!row.ready || row.attempt || row.graded) return
-    if(singleUnit){auto=false;stopSample()}
+    if(singleUnit){if(auto)setStudyRamp(false);else stopSample()}
     const values = row.fields.map(f=>f.value.trim())
     const voiceAnswer = typeof transcript === 'string'
     row.voiceAnswer=voiceAnswer
@@ -2304,13 +2315,27 @@ function renderChunkQuiz(group, count, due, fav) {
     }
   }
   click('chunkQuizKo',()=>{chunkQuizTranslation=!chunkQuizTranslation; showMeaning()})
-  const retry=singleReview&&state.stats[rows[0].m.id]?.history?.[0]?.ok===false
-  let step=0,auto=retry
-  if(retry){
-    studySpeed=.5
-    $('studySpeed').value='0.5'
-    $('listen').textContent='▶ 구절 듣기 · 자동'
-    $('studySpeed').addEventListener('change',()=>{auto=false})
+  let step=0,auto=false
+  function showStudyRamp(){
+    if(!$('studyRamp'))return
+    on('studyRamp',auto)
+    $('studyRamp').setAttribute('aria-pressed',String(auto))
+  }
+  function setStudyRamp(enabled){
+    stopSample()
+    auto=enabled
+    step=0
+    studySpeed=auto?autoRates[0]:1
+    $('studySpeed').value=String(studySpeed)
+    sample.playbackRate=studySpeed
+    showStudyRamp()
+  }
+  if(singleReview)click('studyRamp',()=>setStudyRamp(!auto))
+  $('studySpeed').onchange=()=>{
+    auto=false
+    studySpeed=Number($('studySpeed').value)
+    sample.playbackRate=studySpeed
+    showStudyRamp()
   }
   function replay(){
     if(!live()||!rows[0].ready)return
