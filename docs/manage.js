@@ -130,9 +130,7 @@ function updateManage() {
   const n = countClips(),
     todo = generationQueue()
   $('stats').textContent =
-    '기본 10문장 · 내 음원 ' +
-    n +
-    '개 · 약점 ' +
+    '전체 '+allLines().length+'문장 · 재생 가능 '+allLines().filter(l=>l.ready).length+'문장 · 약점 ' +
     state.marks.filter((x) => !x.full).length +
     '개 · 백업 추출 후 추가 ' +
     Math.max(0, n - (state.exported || 0)) +

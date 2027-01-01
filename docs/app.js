@@ -83,9 +83,15 @@ document.querySelector('dialog').addEventListener('cancel',e=>{if(readingBusy)e.
 document.querySelector('dialog').addEventListener('close',()=>{if(readingSheet){readingSheet=false;if(!readingFailed){readingReset();if(ready)renderLines()}}})
 click('gear', () => {
   sheet(
-    '연습 설정',
-    '<label><input type="checkbox" id="awake"> 연습 중 화면 켜기 유지</label><p>지원되는 기기에서 재생 중에만 적용돼요.</p>',
+    '설정',
+    '<label><input type="checkbox" id="awake"> 연습 중 화면 켜기 유지</label><p>지원되는 기기에서 재생 중에만 적용돼요.</p><label><input type="checkbox" id="onlineVoice"> 음성 인식 · 발음 평가</label><p>말하기 시 녹음과 정답을 Azure로 보내요. 메모리앱과 31일 4시간을 공유해요. 끄면 이번 실행 동안 녹음만 하고 직접 채점해요.</p>',
   )
+  $('onlineVoice').checked = voiceEnabled
+  $('onlineVoice').disabled = !!recordingController
+  $('onlineVoice').onchange = e => {
+    voiceEnabled = e.target.checked
+    enableVoice()
+  }
   $('awake').checked = !!state.awake
   $('awake').onchange = (e) => {
     state.awake = e.target.checked
@@ -169,13 +175,8 @@ async function loadPack(id, position = 0, originalId = null) {
   audio.preload = 'auto'
   audio.playbackRate = rate
   $('title').textContent = pack.title
-  $('category').textContent = pack.id.startsWith('sample')
-    ? '업무 영어 · 기본 샘플'
-    : [
-        describePack(p).kind,
-        describePack(p).domain,
-        describePack(p).status,
-      ].join(' · ')
+  const meta=describePack(p)
+  $('category').textContent=[meta.domain,meta.kind,meta.topic].filter(x=>x&&x!=='기타').join(' · ')||'영어 듣기'
   $('counter').textContent = '문제 목록 · ' +
     String(list.indexOf(p) + 1).padStart(2, '0') +
     ' / ' +
@@ -220,13 +221,11 @@ function describePack(p) {
       : demo
         ? '업무'
         : '기타'
-  const topic = typeof p.topic === 'string' ? p.topic : topics[i] || ''
-  const status = demo
-    ? '기본 음원'
-    : p.lines.every((l) => l.ready)
-      ? '음원 생성 완료'
+  const topic = typeof p.topic === 'string' ? p.topic : topics[i] || (demo?['회의·일정','방문·배송','이동·보고'][demos.indexOf(p)]:'')
+  const status = p.lines.every((l) => l.ready)
+      ? '재생 가능'
       : p.lines.some((l) => l.ready)
-        ? '음원 일부 생성'
+        ? '일부 재생 가능'
         : '음원 없음'
   return { kind, domain, topic, status }
 }
@@ -278,13 +277,13 @@ function catalog() {
       .join('') +
     '</select>'
   const filters = [
-    ['kind', '유형', formats],
-    ['domain', '분야', domains],
+    ['kind', '유형', formats.filter(x=>items.some(i=>i.kind===x))],
+    ['domain', '분야', domains.filter(x=>items.some(i=>i.domain===x))],
     ['topic', '주제', [...new Set(items.map((x) => x.topic).filter(Boolean))]],
     [
       'status',
       '음원',
-      ['음원 생성 완료', '음원 일부 생성', '음원 없음'],
+      ['재생 가능', '일부 재생 가능', '음원 없음'],
     ],
   ]
   sheet(
@@ -312,22 +311,21 @@ function catalog() {
     function row({ p, kind, domain, topic, status }) {
       const ready = p.lines.filter((l) => l.ready).length
       const play = ready > 0
-      const badge = status === '기본 음원' ? 'demo' : ready === 0 ? 'empty' :
+      const badge = ready === 0 ? 'empty' :
         ready === p.lines.length ? 'done' : 'waiting'
-      return `<div class="lesson"><button class="entry" data-pack="${items.findIndex((item) => item.p === p)}"><b class="${badge}">${status === '기본 음원' ? '샘플' : '음원 ' + ready + '/' + p.lines.length}</b>${esc(p.title)}<span>${[kind, domain, topic].filter(Boolean).map(esc).join(' · ')}${play ? '　▶' : ''}</span></button><details><summary>문장별 음원 상태</summary>${p.lines.map(lineStatus).join('')}}</details></div>`
+      return `<div class="lesson"><button class="entry" data-pack="${items.findIndex((item) => item.p === p)}"><b class="${badge}">${'음원 ' + ready + '/' + p.lines.length}</b>${esc(p.title)}<span>${[kind, domain, topic].filter(Boolean).map(esc).join(' · ')}${play ? '　▶' : ''}</span></button><details><summary>문장별 음원 상태</summary>${p.lines.map(lineStatus).join('')}}</details></div>`
     }
     const query = $('lessonQuery').value.trim().toLowerCase()
     const matches = ({p}) => !query || p.title.toLowerCase().includes(query) ||
       p.lines.some(l => [l.en, l.ko].join(' ').toLowerCase().includes(query))
     const visible = items.filter((item) => matches(item) &&
-      item.status !== '기본 음원' &&
       Object.entries(catalogFilter).every(([key, value]) => !value || item[key] === value),
     )
-    const samples = items.filter((item) => matches(item) && item.status === '기본 음원')
-    $('catalogList').innerHTML =
-      (visible.map(row).join('') || '<p>조건에 맞는 문제가 없어요. 다른 필터를 골라보세요.</p>') +
-      (samples.length ? '<details class="samplePacks"' + (query ? ' open' : '') + '><summary>기본 샘플 · ' +
-        samples.length + '문제</summary>' + samples.map(row).join('') + '</details>' : '')
+    $('catalogList').innerHTML=visible.map(row).join('')||'<p>조건에 맞는 문제가 없어요.</p><button id="clearCatalog">필터 초기화</button>'
+    if($('clearCatalog'))click('clearCatalog',()=>{
+      for(const [key] of filters){catalogFilter[key]='';$('pick-'+key).selectedIndex=0}
+      $('lessonQuery').value='';render()
+    })
     updateQueueButtons()
   }
   for (const [key, , choices] of filters) {
@@ -1510,7 +1508,26 @@ const recordSpeech = (function (root) {
 
   return capture
 })(window)
-let startMic, recordingURL, recordingController, recordingTimer
+let startMic, recordingURL, recordingController, recordingTimer, voiceClock
+function voicePhase(phase,label){
+  clearInterval(voiceClock)
+  const mic=$('mic')
+  if(!mic)return
+  const row=document.querySelector('.activeChunkQuiz [data-row-mic]')
+  const started=Date.now()
+  function paint(){
+    const seconds=Math.min(20,Math.floor((Date.now()-started)/1000))
+    for(const b of [mic,row]){
+      if(!b)continue
+      b.dataset.phase=phase
+      b.textContent=phase==='recording'?'● 녹음 중 '+seconds+'초 · 종료':label
+      b.setAttribute('aria-label',b.textContent)
+      if(b===row)b.disabled=phase==='waiting'||phase==='processing'||!!b.closest('[data-verdict]')
+    }
+  }
+  paint()
+  if(phase==='recording')voiceClock=setInterval(paint,1000)
+}
 function stopRecording() {
   clearTimeout(recordingTimer)
   recordingController?.abort()
@@ -1519,7 +1536,7 @@ function stopRecording() {
     $('mic').disabled = false
     $('mic').onclick = startMic
     $('voiceOptions').disabled = false
-    $('mic').textContent = '말하기'
+    voicePhase('idle','말하기')
     $('discard').hidden = true
     $('grade').disabled = false
     $('listen').disabled = false
@@ -1570,11 +1587,10 @@ click('voiceForgetToken', () => {
   updateVoiceCredential()
   toast('이 기기의 음성 전용 키를 삭제했어요.')
 })
-function enableVoice(event) {
-  voiceEnabled = $('onlineVoice').checked
+function enableVoice() {
+  if (!$('voiceCode')) return
   $('voiceCode').hidden = !voiceEnabled || !!voiceToken
-  if (event && !$('voiceCode').hidden) $('voiceCode').focus()
-  else $('voiceCode').value = ''
+  $('voiceCode').value = ''
 }
 function scoresFor(a, transcript, seconds) {
   const points = (n) => (Number.isFinite(n) ? Math.round(n) : '—')
@@ -1584,12 +1600,12 @@ function scoresFor(a, transcript, seconds) {
         `<div><strong style="color:${Number.isFinite(w.accuracy) && w.accuracy < 70 ? '#ff9f97' : '#b9dcff'}">${esc(w.word)} ${points(w.accuracy)}</strong> <small>${(w.phonemes || []).map((p) => esc(p.symbol) + ' ' + points(p.accuracy)).join(' · ')}</small></div>`,
     )
     .join('')
-  return `<div class="info">${a ? '발음 정확도 ' + points(a.accuracy) + ' · 유창성 ' + points(a.fluency) : '발음 점수 미제공'}</div>${words}<details class="info"><summary>말하기 속도</summary>약 ${Math.round((transcript.trim().split(/\s+/).length * 60) / seconds)} WPM · 녹음 시간 기준, 쉼 포함</details><button id="retrySpeech">기록 없이 다시 답하기</button>`
+  return `<details class="scoreFold"><summary>발음 평가 결과</summary><div class="info">${a ? '발음 정확도 ' + points(a.accuracy) + ' · 유창성 ' + points(a.fluency) : '발음 점수 미제공'}</div>${words}<details class="info"><summary>말하기 속도</summary>약 ${Math.round((transcript.trim().split(/\s+/).length * 60) / seconds)} WPM · 녹음 시간 기준, 쉼 포함</details></details><button id="retrySpeech">기록 없이 다시 답하기</button>`
 }
 async function assess(blob, ctl, token, grade, expected) {
   const signal = ctl.signal
   $('mic').disabled = true
-  $('mic').textContent = '인식 중…'
+  voicePhase('processing','인식 중…')
   const note = $('take').querySelector('p')
   note.textContent = '음성 인식과 발음 평가 중…'
   nextVoice = Date.now() + 1000
@@ -1632,6 +1648,7 @@ async function assess(blob, ctl, token, grade, expected) {
       typeof data?.transcript !== 'string' ||
       !data.transcript.trim()
     ) {
+      if($('chunkVoice')){$('chunkVoice').open=true;$('chunkVoice').scrollIntoView({block:'center'})}
       note.textContent =
         (res.status === 401
           ? '음성 전용 키를 확인하세요.'
@@ -1753,10 +1770,11 @@ function askLoop(m,context=true,term='',note=null) {
 }
 
 async function record(grade, expected) {
-  const online = $('onlineVoice').checked
+  const online = voiceEnabled
   const token = online ? voiceToken || $('voiceCode').value.trim() : ''
   if (online && !/^[0-9a-f]{64}$/.test(token)) {
     $('voiceCode').hidden = false
+    if($('chunkVoice'))$('chunkVoice').open=true
     $('voiceCode').focus()
     return toast('메모리앱 음성 전용 키 64자리를 입력하세요.')
   }
@@ -1772,12 +1790,13 @@ async function record(grade, expected) {
   const live = () => !ctl.signal.aborted
   $('mic').disabled = $('grade').disabled = $('listen').disabled = true
   $('discard').hidden = false
-  $('mic').textContent = '마이크 준비 중'
+  voicePhase('waiting','마이크 준비 중')
   let stop,
     finishing = false
   async function finish() {
     if (!live() || finishing || !stop) return
     finishing = true
+    voicePhase('processing','녹음 처리 중…')
     try {
       const blob = await stop()
       if (!live()) return
@@ -1798,7 +1817,7 @@ async function record(grade, expected) {
     stop = await recordSpeech(ctl.signal, finish)
     if (!live()) return
     $('mic').disabled = false
-    $('mic').textContent = '녹음 종료 · 20초 이내'
+    voicePhase('recording','')
     $('mic').onclick = finish
     recordingTimer = setTimeout(finish, 20000)
   } catch {
@@ -2125,9 +2144,9 @@ function renderChunkQuiz(group, count, due, fav) {
   <div class="row chunkQuizTop"><button id="chunkQuizKo" aria-pressed="${chunkQuizTranslation}">해석 표시</button>
   <span id="chunkProgress" role="status">0 / ${group.parts.length}줄 채점</span></div>
   <div id="chunkRows"></div>
-  <details id="chunkVoice" class="info"><summary>말하기 · 발음 평가</summary>
+  <details id="chunkVoice" class="info"><summary>녹음 · 음성 키</summary>
   <p id="chunkVoiceTarget"></p><button id="mic">말하기</button><button id="discard" hidden>취소</button>
-  <fieldset id="voiceOptions" class="info" style="border:none;padding:0;min-width:0"><label><input type="checkbox" id="onlineVoice" ${voiceEnabled ? 'checked' : ''}> 음성 인식 · 발음 평가</label><br>켠 상태로 말하면 메모리앱 음성 키로 녹음과 정답을 Azure에 전송해요. 31일 4시간 공유<input hidden type="password" autocomplete="off" id="voiceCode" placeholder="메모리앱 음성 전용 키"></fieldset>
+  <fieldset id="voiceOptions" class="info" style="border:none;padding:0;min-width:0"><input hidden type="password" autocomplete="off" id="voiceCode" placeholder="메모리앱 음성 전용 키"></fieldset>
   <textarea id="answer" hidden></textarea><button id="grade" hidden>채점</button><div id="take"></div></details>
   <button class="blue" id="nextChunkSentence" disabled>다음 문장</button>`
   $('studySpeed').onchange=()=>{studySpeed=Number($('studySpeed').value);sample.playbackRate=studySpeed}
@@ -2166,6 +2185,7 @@ function renderChunkQuiz(group, count, due, fav) {
     $('nextChunkSentence').disabled = !rows.every(r=>r.graded || r.unavailable)
   }
   function setActive(row) {
+    if(active===row&&recordingController)return
     if (active && active !== row) {
       cancelVoice()
       $('take').innerHTML = ''
@@ -2182,6 +2202,7 @@ function renderChunkQuiz(group, count, due, fav) {
   }
   async function verdict(row,ok) {
     if (row.busy || !row.attempt) return
+    const first=!row.graded
     row.busy = true
     const result = button(row,'[data-row-result]')
     for (const b of result.querySelectorAll('button')) b.disabled = true
@@ -2200,6 +2221,17 @@ function renderChunkQuiz(group, count, due, fav) {
       result.querySelector('[data-row-manual="false"]').hidden = !ok
       reasonsFor(row.m,result.querySelector('[data-reasons]'))
       progress()
+      if(first&&active===row){
+        const next=nextOpen(row)
+        if(next){
+          setActive(next)
+          if(!row.voiceAnswer)next.fields[0]?.focus({preventScroll:true})
+          next.box.scrollIntoView({block:'center'})
+        }else if(!$('nextChunkSentence').disabled){
+          $('mic').disabled=true
+          $('nextChunkSentence').scrollIntoView({block:'center'})
+        }
+      }
     } catch {
       if (live()) status(row,'저장 실패 · 직접 판정으로 다시 저장하세요.')
     } finally {
@@ -2212,6 +2244,7 @@ function renderChunkQuiz(group, count, due, fav) {
     if(singleReview){auto=false;stopSample()}
     const values = row.fields.map(f=>f.value.trim())
     const voiceAnswer = typeof transcript === 'string'
+    row.voiceAnswer=voiceAnswer
     if (!voiceAnswer && recordingController) cancelVoice()
     const answer = voiceAnswer ? transcript.trim() : values.map(v=>v||'—').join(' ')
     const hasAnswer = voiceAnswer ? !!norm(answer) : values.some(Boolean)
@@ -2234,25 +2267,19 @@ function renderChunkQuiz(group, count, due, fav) {
     result.hidden = false
     result.innerHTML = `
       ${!pass && hasAnswer ? '<p class="chunkYourAnswer">내 답변 · '+esc(answer)+'</p>':''}
-      ${scores.replace(/<button id="retrySpeech">[^<]*<\/button>/,'')}
-      <button data-terms>단어 선택</button><div data-reasons></div>
+      <div class="correction"><button class="good" data-row-manual="true">정답으로 정정</button>
+      <button class="bad" data-row-manual="false">오답으로 정정</button></div>
+      <div data-reasons></div>
+      <div class="chunkQuizActions"><button data-terms>단어 선택</button><button data-row-ask>AI 질문</button></div>
       ${singleReview?'<details><summary>전체 문맥</summary><p>'+esc(line.en)+'</p></details>':''}
-      <details class="correction"><summary>판정 정정 · AI 질문</summary><div class="chunkQuizActions"><button class="good" data-row-manual="true">정답으로 정정</button>
-      <button class="bad" data-row-manual="false">오답으로 정정</button>
-      <button data-row-ask>AI 질문</button></div></details>`
+      ${scores.replace(/<button id="retrySpeech">[^<]*<\/button>/,'')}`
     button(row,'[data-row-manual="true"]').onclick = () => verdict(row,true)
     button(row,'[data-row-manual="false"]').onclick = () => verdict(row,false)
     const context=()=>singleReview||rows.every(r=>r.graded)
     button(row,'[data-terms]').onclick=()=>editNote(row.m,null,context())
     button(row,'[data-row-ask]').onclick = () => askLoop(row.m,context())
-    if (hasAnswer) verdict(row,pass).then(() => {
-      if (live() && !voiceAnswer && active===row && row.graded) {
-        const next = nextOpen(row)
-        if (next) next.fields[0]?.focus()
-      }
-    })
+    if (hasAnswer) verdict(row,pass)
     else {
-      result.querySelector('.correction').open=true
       button(row,'[data-terms]').disabled=true
       button(row,'[data-row-ask]').disabled=true
       status(row,'녹음을 확인하고 직접 판정하세요.')
@@ -2281,7 +2308,6 @@ function renderChunkQuiz(group, count, due, fav) {
     },{once:true})
   }
   click('listen',e=>{ $('recorded')?.pause(); if(singleReview)replay();else listen(whole,e.target,true) })
-  $('onlineVoice').onchange = enableVoice
   enableVoice()
   click('discard',stopRecording)
   startMic = () => {
@@ -2316,9 +2342,9 @@ function renderChunkQuiz(group, count, due, fav) {
       listen(m,listenButton)
     }
     micButton.onclick = () => {
+      if(recordingController&&active===row)return $('mic').click()
       setActive(row)
-      $('chunkVoice').open=true
-      $('chunkVoice').scrollIntoView({block:'nearest'})
+      $('chunkVoice').open=!voiceEnabled||!voiceToken
       startMic()
     }
     starButton.onclick = () => {
@@ -2333,6 +2359,7 @@ function renderChunkQuiz(group, count, due, fav) {
       row.fields.forEach(f=>f.disabled=false)
       if (active===row) $('mic').disabled=false
       listenButton.disabled=micButton.disabled=submitButton.disabled=false
+      if(active?.graded&&!row.graded)setActive(row)
       const previous=state.stats[m.id]
       status(row,'오답 '+(previous?.wrong||0)+'회 · '+dueLabel(previous))
       const h=previous?.history?.[0]
@@ -2472,7 +2499,7 @@ function quiz() {
  ${(s?.history || []).map((h) => '<div>' + new Date(h.time).toLocaleString('ko-KR') + ' · ' + (h.ok ? '정답' : '오답') + '</div>').join('')}</details>
  <div class="english">${prompt}</div>
  <div id="entry"><textarea id="answer" rows="2" enterkeyhint="done" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" placeholder="${dictation ? '문장 전체' : '빈칸에 들어갈 표현'} 입력"></textarea>
- <div class="row"><button id="mic">말하기</button><button class="blue" id="grade">${cloze ? '제출' : '정답 확인'}</button></div><button id="discard" hidden>취소</button><fieldset id="voiceOptions" class="info" style="border:none;padding:0;min-width:0"><label><input type="checkbox" id="onlineVoice" ${voiceEnabled ? 'checked' : ''}> 음성 인식 · 발음 평가</label><br>켠 상태로 말하면 메모리앱 음성 키로 녹음과 정답을 Azure에 전송해요. 31일 4시간 공유<input hidden type="password" autocomplete="off" id="voiceCode" placeholder="메모리앱 음성 전용 키"></fieldset></div><div id="take"></div>
+ <div class="row"><button id="mic">말하기</button><button class="blue" id="grade">${cloze ? '제출' : '정답 확인'}</button></div><button id="discard" hidden>취소</button><fieldset id="voiceOptions" class="info" style="border:none;padding:0;min-width:0"><input hidden type="password" autocomplete="off" id="voiceCode" placeholder="메모리앱 음성 전용 키"></fieldset></div><div id="take"></div>
  <div id="result"></div>`
   const fields = Array.from($('paper').querySelectorAll('.part'))
   if (cloze) {
@@ -2492,7 +2519,6 @@ function quiz() {
   })
   startMic = () => record(grade, expected)
   click('mic', startMic)
-  $('onlineVoice').onchange = enableVoice
   enableVoice()
   click('discard', stopRecording)
   click('listen', (e) => {
@@ -2585,7 +2611,7 @@ function go(n,mode) {
   page = n
   tabs.forEach((s, i) => {
     $(s).hidden = i !== n
-    nav.children[i].classList.toggle('active', n === i)
+    nav.querySelector('[data-page="'+i+'"]').classList.toggle('active', n === i)
   })
   if (!n) {
     showPackStar()
@@ -2607,13 +2633,8 @@ function go(n,mode) {
   if (n === 3) {updateManage();updateReadingManage();updateVoiceCredential()}
   window.scrollTo(0, 0)
 }
-nav.innerHTML = tabs
-  .map(
-    (k, i) =>
-      '<button>' + icon(k) + ['연습', '복습', '시험', '관리'][i] + '</button>',
-  )
-  .join('')
-Array.from(nav.children).forEach((b, i) => (b.onclick = () => go(i)))
+nav.innerHTML = [0,2,1,3].map(i=>'<button data-page="'+i+'">'+icon(tabs[i])+['연습','복습','시험','관리'][i]+'</button>').join('')
+Array.from(nav.children).forEach(b=>b.onclick=()=>go(Number(b.dataset.page)))
 nav.children[0].className = 'active'
 for (const id of ['gear', 'prev', 'next', 'repeat', 'play'])
   $(id).innerHTML = icon(id)

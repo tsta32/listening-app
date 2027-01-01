@@ -594,8 +594,6 @@ mark {
 }
 
 .lesson .empty { color: #b5c2d2; }
-.samplePacks { margin-top: 16px; border-top: 1px solid #31475f; }
-.samplePacks > summary { padding: 16px 0; color: #a2bad5; cursor: pointer; }
 
 .word.reading-picked{background:#edb3b3;color:#29151a;border-radius:5px;box-shadow:inset 0 0 0 1px #ff9e9e;}
 .word.reading-anchor{outline:2px dashed #ff9e9e;}
@@ -820,3 +818,21 @@ dialog {border-color:#345775}
 #linkedRows input[readonly]{opacity:.8}
 #workOptions label{margin:7px 0;line-height:1.6}
 #workOptions input{accent-color:#2ae5da}
+
+#voiceOptions:has(#voiceCode[hidden]) {display:none}
+#paper [data-row-mic] {min-height:46px;font-size:16px}
+#paper button[data-phase=recording] {background:#c42e48;color:white;font-weight:800;box-shadow:0 0 0 3px #ff829833}
+#paper button:is([data-phase=waiting],[data-phase=processing]) {opacity:1;color:#ffe39a}
+#paper .chunkQuizRow[data-verdict] [data-row-status] {font-size:16px;font-weight:800;color:#92efbe}
+#paper .chunkQuizRow[data-verdict=wrong] [data-row-status] {color:#ffa69f}
+#paper .chunkYourAnswer {font-size:18px;font-weight:700}
+#paper .correction button,#paper [data-reasons] summary {width:100%;min-height:48px;font-weight:800;font-size:17px;margin:5px 0;padding:13px 10px}
+#paper .correction .good {background:#b2ec87;color:#112813}
+#paper .correction .bad {background:#ff9b99;color:#39171a}
+#paper [data-reasons] summary {background:#213d58;color:#fff;border-radius:12px;cursor:pointer}
+.reasonGrid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin:8px 0}
+.reasonGrid label {display:flex;align-items:center;min-height:46px;background:#18324c;padding:6px;border-radius:10px;font-size:15px}
+.reasonGrid label:has(:checked) {background:#104955;color:#86fff5}
+.scoreFold {margin:12px 0;color:#aac1d6}
+.scoreFold summary {cursor:pointer;padding:10px 0}
+#nextChunkSentence,.chunkQuizRow {scroll-margin-bottom:calc(94px + env(safe-area-inset-bottom))}

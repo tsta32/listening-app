@@ -162,7 +162,7 @@ function reasonsFor(m,box){
   const h=state.stats[m.id]?.history?.[0]
   box.replaceChildren()
   if(!h||h.ok)return
-  box.innerHTML='<details><summary>오답 원인 선택</summary>'+reasonNames.map((x,i)=>'<label><input type="checkbox" '+(h.reasons?.includes(i)?'checked':'')+'> '+x+'</label>').join('')+'</details>'
+  box.innerHTML='<details><summary>오답 원인 선택</summary><div class="reasonGrid">'+reasonNames.map((x,i)=>'<label><input type="checkbox" '+(h.reasons?.includes(i)?'checked':'')+'> '+x+'</label>').join('')+'</div></details>'
   box.onchange=()=>{
     h.reasons=[...box.querySelectorAll('input')].flatMap((b,i)=>b.checked?[i]:[])
     save()
