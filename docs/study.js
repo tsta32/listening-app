@@ -47,7 +47,7 @@ function studyHome(random=false) {
   on('byPack',!random);on('byRandom',random)
   click('byPack',()=>studyHome());click('byRandom',()=>studyHome(true))
   click('moreQuiz',()=>{examPanel('extra');$('gap').click()})
-  if(saved)click('resumeStudy',()=>{studySession={...saved,resume:true};showStudy()})
+  if(saved)click('resumeStudy',()=>{studySession=saved;showStudy()})
   const summary=$('studySummary')
   if(random) {
     summary.innerHTML='<label>출제 범위<select id="drawScope"><option>전체</option><option>미학습</option><option>즐겨찾기</option></select></label><label>문장 수<select id="drawCount"><option>5</option><option selected>10</option><option>20</option><option>50</option><option>전체</option></select></label><button class="blue wideStudy" id="drawStart"></button>'
@@ -80,13 +80,14 @@ function studyHome(random=false) {
       b.onclick=()=>beginStudy(status===2?list.filter(g=>!finishedGroup(g)):list,false)
       host.append(b)
     }
-    if(!host.children.length)host.textContent='해당하는 문제가 없어요.'
+    if(!host.children.length)host.textContent=groups.length?'해당하는 문제가 없어요.':'관리에서 음원과 직독직해 자료를 준비하세요.'
   }
   buttons.forEach((b,i)=>b.onclick=()=>list(i));list(0)
 }
 function beginStudy(groups,random=false,review=false){
   if(!groups.length)return
   if(!review&&lastSession()&&!confirm('이전 이어풀기 위치를 새 시험으로 바꿀까요? 학습 기록은 유지돼요.'))return
+  chunkQuizTranslation=false
   studySession={ids:groups.map(g=>review?chunkKey(g.parts[0]):g.parts[0].lid),index:0,random,review,since:Date.now()}
   saveSession()
   if(page!==2)go(2,'study')
@@ -126,13 +127,14 @@ function reviewHome(tab=0){
   if(tab===2){review();return}
   if(tab===1)return notebook()
   const all=reviewCards(), now=Date.now(), time=m=>state.stats[m.id]?.dueAt||0
+  const completed=all.filter(m=>{const h=state.stats[m.id]?.history?.[0];return h?.ok&&new Date(h.time).toDateString()===new Date(now).toDateString()}).length
   const due=all.filter(m=>time(m)<=now).sort((a,b)=>time(a)-time(b))
   const future=all.filter(m=>time(m)>now).sort((a,b)=>time(a)-time(b))
   const next=future[0], body=$('reviewBody')
   const pending=all.filter(m=>state.stats[m.id]?.history?.[0]?.ok===false&&time(m)>now)
   body.innerHTML='<article class="dueCard"><small>지금 풀 수 있는 구절</small><h2>'+due.length+'구절</h2><button id="dueStart" class="blue wideStudy" '+(!due.length?'disabled':'')+'>복습 시작</button>'+
     (next?'<p>다음 복습 · '+new Date(time(next)).toLocaleString('ko-KR',{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'})+'</p>':'')+
-    '<small>오답 대기 '+pending.length+' · 직접 체크한 미학습 '+due.filter(m=>!graded(m)).length+'</small></article>'
+    '<small>오답 대기 '+pending.length+' · 직접 체크한 미학습 '+due.filter(m=>!graded(m)).length+' · 오늘 정답 '+completed+'</small></article>'
   click('dueStart',()=>beginStudy(due.map(m=>({parts:[m]})),false,true))
   if(next){
     const t=new Date();t.setHours(24,0,0,0)

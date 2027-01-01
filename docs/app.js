@@ -1136,6 +1136,10 @@ function star(m) {
   save()
 }
 function removeMark(m) {
+  if(m.full===false && state.stats[m.id] && !state.stats[chunkKey(m)]){
+    state.stats[chunkKey(m)]=state.stats[m.id]
+    delete state.stats[m.id]
+  }
   state.marks = state.marks.filter(x => x.id !== m.id)
   state.stars = state.stars.filter(id => id !== m.id)
   save()
@@ -1664,7 +1668,7 @@ async function assess(blob, ctl, token, grade, expected) {
 function askLoop(m,context=true,term='',note=null) {
   const promptSource=context?source(m).en:excerpt(m)
   const history = () =>
-    (state.stats[m.id]?.questions || [])
+    (context ? state.stats[m.id]?.questions || [] : (state.stats[m.id]?.questions || []).filter(h=>h.selection===promptSource))
       .map(
         (h) =>
           '<article><strong>' +
@@ -1722,7 +1726,7 @@ function askLoop(m,context=true,term='',note=null) {
       const a = data.content?.[0]?.text ?? data.choices?.[0]?.message?.content
       if (!res.ok || typeof a !== 'string' || !a.trim()) throw Error()
       const s = (state.stats[m.id] ??= { wrong: 0, total: 0 })
-      s.questions = [{ q: question, a }, ...(s.questions || [])].slice(0, 20)
+      s.questions = [{ q: question, a, ...(!context?{selection:promptSource}:{}) }, ...(s.questions || [])].slice(0, 20)
       if(note){
         const copy=document.createElement('button')
         copy.textContent='분석을 표현장 메모에 추가'
@@ -2185,6 +2189,11 @@ function renderChunkQuiz(group, count, due, fav) {
       await row.attempt(ok)
       if (!live()) return
       row.graded = true
+      if(session&&!singleReview){
+        session.done ||= {}
+        session.done[chunkKey(row.m)]=ok
+        saveSession()
+      }
       row.box.dataset.verdict = ok?'correct':'wrong'
       status(row,ok?'정답 기록 완료':'오답 · 복습 체크 목록에 등록됨')
       result.querySelector('[data-row-manual="true"]').hidden = ok
@@ -2241,7 +2250,12 @@ function renderChunkQuiz(group, count, due, fav) {
         if (next) next.fields[0]?.focus()
       }
     })
-    else status(row,'녹음을 확인하고 직접 판정하세요.')
+    else {
+      result.querySelector('.correction').open=true
+      button(row,'[data-terms]').disabled=true
+      button(row,'[data-row-ask]').disabled=true
+      status(row,'녹음을 확인하고 직접 판정하세요.')
+    }
   }
   click('chunkQuizKo',()=>{chunkQuizTranslation=!chunkQuizTranslation; showMeaning()})
   click('listen',e=>{ $('recorded')?.pause(); if(singleReview){if(rows[0].ready)listen(rows[0].m,e.target)}else listen(whole,e.target,true) })
@@ -2256,7 +2270,7 @@ function renderChunkQuiz(group, count, due, fav) {
   click('mic',startMic)
   click('nextChunkSentence',()=>{
     if (!rows.every(r=>r.graded||r.unavailable)) return
-    if(session){session.index++;saveSession();return showStudy()}
+    if(session){session.index++;session.done={};saveSession();return showStudy()}
     if (filterMode==='all' || (filterMode==='stars' && group.parts.some(fav)) ||
         (filterMode==='due' && group.parts.some(due))) q++
     quiz()
@@ -2265,6 +2279,7 @@ function renderChunkQuiz(group, count, due, fav) {
   for (const row of rows) {
     const m=row.m
     const listenButton=button(row,'[data-row-listen]')
+    if(singleReview)listenButton.hidden=true
     const micButton=button(row,'[data-row-mic]')
     const submitButton=button(row,'[data-row-submit]')
     const starButton=button(row,'[data-row-star]')
@@ -2299,7 +2314,7 @@ function renderChunkQuiz(group, count, due, fav) {
       const previous=state.stats[m.id]
       status(row,'오답 '+(previous?.wrong||0)+'회 · '+dueLabel(previous))
       const h=previous?.history?.[0]
-      if(session&&!singleReview&&h&&h.time>=session.since&&session.resume){
+      if(session&&!singleReview&&h&&typeof session.done?.[chunkKey(m)]==='boolean'){
         row.graded=true
         row.box.dataset.verdict=h.ok?'correct':'wrong'
         button(row,'.chunkQuizWords').textContent=row.expected
