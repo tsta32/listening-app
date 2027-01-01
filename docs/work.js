@@ -973,11 +973,11 @@ function comprehension(line,targets,pack,work){
         const missed=boxes.filter(b=>b.checked).length
         btn.textContent=(missed?'오답 '+missed+'개 · 15분 후 복습':'정답 기록 완료')+' · 다음'
         btn.onclick=()=>{studySession.index++;showStudy()}
-        for(const [i,m] of targets.entries())if(boxes[i].checked){
+        for(const [i,m] of targets.entries()){
           const b=document.createElement('button');b.textContent='단어 선택 · '+excerpt(m)
           b.onclick=()=>editNote(m,null,true)
-          const reasons=document.createElement('div');reasons.dataset.reasons=''
-          result.append(b,reasons);reasonsFor(m,reasons)
+          const flag=document.createElement('div')
+          result.append(b,flag);translationCheck(m,flag)
         }
       }catch{toast('저장 실패 · 다시 시도하세요.')}
       finally{btn.disabled=false}
@@ -1038,7 +1038,6 @@ async function expandedQuiz(targets,session){
   play.disabled=grade.disabled=false
   play.onclick=()=>listen(clip,play)
   grade.onclick=async()=>{
-    if(!fields.some(f=>f.value.trim()))return fields[0].focus()
     grade.disabled=true
     try{
       for(const b of boxes){
@@ -1052,9 +1051,9 @@ async function expandedQuiz(targets,session){
         box.dataset.verdict=ok?'correct':'wrong'
         box.querySelector('small').textContent=target?(ok?'정답':'오답 · 복습 등록'):'연결 연습 · 기록 제외'
         if(!box.querySelector('p')){
-          box.insertAdjacentHTML('beforeend','<p>'+esc(excerpt(m))+'</p><small>'+esc(reviewMeaning(m))+'</small><button>단어 선택</button><div data-reasons></div>')
+          box.insertAdjacentHTML('beforeend','<p>'+esc(excerpt(m))+'</p><small>'+esc(reviewMeaning(m))+'</small><button>단어 선택</button><div data-translation></div>')
           box.querySelector('button').onclick=()=>editNote(m,null,true)
-          if(target)reasonsFor(m,box.querySelector('[data-reasons]'))
+          if(target)translationCheck(target,box.querySelector('[data-translation]'))
         }
       }
       grade.textContent='다음'

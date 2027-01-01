@@ -800,8 +800,7 @@ dialog {border-color:#345775}
 #chunkRows .chunkQuizRow[data-verdict=correct] .chunkQuizWords{color:#8debb7}
 #chunkRows .chunkQuizRow[data-verdict=wrong] .chunkQuizWords{color:#ffaaa6}
 [data-row-result] summary{font-size:13px;padding:10px 0;color:#a8bed0}
-[data-reasons] label,#sheet label{display:block;padding:7px 0}
-[data-reasons] input{accent-color:#21dfd7}
+#sheet label{display:block;padding:7px 0}
 #termWords button{margin:3px 0;font-size:17px}
 #termWords [aria-pressed=true]{background:#2ae5da;color:#032639}
 #termHint{display:block;margin:12px 0;color:#a5bdd1}
@@ -825,24 +824,12 @@ dialog {border-color:#345775}
 #paper .chunkQuizRow[data-verdict] [data-row-status] {font-size:16px;font-weight:800;color:#92efbe}
 #paper .chunkQuizRow[data-verdict=wrong] [data-row-status] {color:#ffa69f}
 #paper .chunkYourAnswer {font-size:18px;font-weight:700}
-#paper .correction button,#paper [data-reasons] summary {width:100%;min-height:48px;font-weight:800;font-size:17px;margin:5px 0;padding:13px 10px}
+#paper .correction button {width:100%;min-height:48px;font-weight:800;font-size:17px;margin:5px 0;padding:13px 10px}
 #paper .correction .good {background:#b2ec87;color:#112813}
 #paper .correction .bad {background:#ff9b99;color:#39171a}
-#paper [data-reasons] summary {background:#213d58;color:#fff;border-radius:12px;cursor:pointer}
-.reasonGrid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin:8px 0}
-.reasonGrid label {display:flex;align-items:center;min-height:46px;background:#18324c;padding:6px;border-radius:10px;font-size:15px}
-.reasonGrid label:has(:checked) {background:#104955;color:#86fff5}
 .scoreFold {margin:12px 0;color:#aac1d6}
 .scoreFold summary {cursor:pointer;padding:10px 0}
 #nextChunkSentence,.chunkQuizRow {scroll-margin-bottom:calc(94px + env(safe-area-inset-bottom))}
-#paper .reasonGrid label,.reasonGrid label {display:flex;gap:8px;align-items:center;min-height:60px;padding:12px 10px;font-size:17px;font-weight:700;cursor:pointer}
-.reasonGrid input {width:22px;height:22px;flex:none;margin:0}
-[data-reason-save] {min-height:52px;width:100%;font-size:17px;font-weight:800}
-.understandingPanel {display:grid;gap:7px;padding:12px;background:#17354a;border-radius:12px;margin:12px 0}
-.understandingPanel[hidden] {display:none}
-.understandingPanel button {min-height:48px;font-size:16px;font-weight:750}
-.understandingPanel button[data-understand=slow] {background:#ffd27a;color:#392a12}
-.understandingPanel:not([hidden]) ~ .correction,.understandingPanel:not([hidden]) ~ .chunkQuizActions,.understandingPanel:not([hidden]) ~ details {display:none}
 #reviewHome .studyTabs {display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
 #wrongContext {margin:12px 0}
 #wrongContext summary {font-weight:700;padding:10px 0}
@@ -860,7 +847,6 @@ dialog {border-color:#345775}
 .reviewExcludeBtn[hidden]{display:none}
 .wrongListEntry{padding:10px;margin:8px 0;border:1px solid #31516a;border-radius:12px}
 .wrongListEntry small{display:block;margin:6px 0;color:#b6c9db}
-.wrongListReasons summary{padding:8px 0;cursor:pointer}
 
 #reviewControls .controls{gap:4px}
 #reviewControls .controls button{min-width:36px;flex:0 1 42px;padding:4px}
@@ -875,3 +861,7 @@ dialog {border-color:#345775}
 #reviewText .reviewWord.highlighted,#reviewScript #reviewText button.reviewWord.highlighted{background:#ffe078;color:#1a2732}
 #reviewText button.reviewWord{cursor:pointer;touch-action:manipulation}
 #reviewText button.reviewWord:focus-visible{outline:2px solid #24e5e8;outline-offset:2px}
+
+.translationCheck {display:flex;align-items:center;gap:10px;min-height:48px;padding:10px 12px;margin:9px 0;background:#17354a;border-radius:11px;font-weight:750;cursor:pointer}
+.translationCheck input {width:22px;height:22px;flex:none;accent-color:#21dfd7}
+.translationCheck:has(:checked){background:#104955;color:#86fff5}

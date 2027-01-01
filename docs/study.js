@@ -120,8 +120,6 @@ function reviewCards(){
   return [...cards.values()].filter(m=>graded(m)||state.marks.includes(m))
 }
 function attemptLabel(h){
-  if(h?.understanding==='slow')return '받아쓰기 정답 · 해석속도 부족 · 복습 등록'
-  if(h?.understanding==='missed')return '받아쓰기 정답 · 이해 실패 · 복습 등록'
   return h?.ok?'정답 기록 완료':'받아쓰기 오답 · 복습 등록'
 }
 function lastMistake(s){return s?.lastWrong||s?.history?.find(h=>!h.ok)}
@@ -160,7 +158,7 @@ function reviewHome(tab=0){
   ;[...host.firstChild.children].forEach((b,i)=>b.onclick=()=>reviewHome([0,1,3][i]))
   if(tab===3){
     reviewHidden=false;reviewTranslation=true
-    $('reviewWrongFilter').innerHTML=['전체 오답',...reasonNames].map((x,i)=>'<option value="'+(i-1)+'">'+x+'</option>').join('')+'<option value="-2">해제한 오답</option>'
+    $('reviewWrongFilter').innerHTML='<option value="-1">전체 오답</option><option value="0">바로 직역 안 됨</option><option value="1">안들린부분체크</option><option value="-2">해제한 오답</option>'
     $('reviewWrongFilter').value=wrongReason
     $('reviewWrongFilter').onchange=e=>{wrongReason=Number(e.target.value);review()}
     review();return
@@ -206,51 +204,46 @@ function reviewHome(tab=0){
     body.insertAdjacentHTML('beforeend','<article><b>복습 예정</b>'+dates.join('')+'</article>')
     setTimeout(()=>{if(page===1&&body.isConnected)reviewHome()},Math.min(2147483647,time(next)-now+100))
   }
-  const counts=reasonNames.map((x,i)=>[x,Object.values(state.stats).reduce((n,s)=>n+(s.history||[]).filter(h=>!h.ok&&reasonCodes[i].some(code=>mistakeReasons(h).includes(code))).length,0)])
-  if(counts.some(x=>x[1]))body.insertAdjacentHTML('beforeend','<article><b>오답 원인 · 구절별 최근 20회</b>'+counts.map(([x,n])=>'<p class="row">'+x+'<b>'+n+'회</b></p>').join('')+'</article>')
+  const flagged=reviewCards(), slow=flagged.filter(m=>state.stats[m.id]?.translationBlocked)
+  const unheard=flagged.filter(m=>state.stats[m.id]?.highlightedWords?.length)
+  const wordCount=unheard.reduce((n,m)=>n+state.stats[m.id].highlightedWords.length,0)
+  body.insertAdjacentHTML('beforeend','<article><b>취약점</b><button class="wideStudy" id="slowReview">바로 직역 안 됨 · '+slow.length+'구절</button><button class="wideStudy" id="unheardReview">안들린부분체크 · '+unheard.length+'구절 · '+wordCount+'단어</button></article>')
+  click('slowReview',()=>{wrongReason=0;reviewHome(3)})
+  click('unheardReview',()=>{wrongReason=1;reviewHome(3)})
 }
-const reasonNames=['발음모름','뜻모름','해석속도','문장구조모름','단순실수(임시)']
-// Reuse legacy code 5 for temporary mistakes, and preserve word/idiom codes.
-const reasonCodes=[[2],[0,1],[3],[4],[5]]
-function mistakeReasons(h){
-  if(!h||h.ok)return []
-  const specific=(h.reasons||[]).filter(code=>code!==5)
-  return specific.length?specific:[5]
+function stripLegacyDiagnostics(stats){
+  let changed=false
+  for(const s of Object.values(stats||{})){
+    for(const h of [...(s.history||[]),s.lastWrong].filter(Boolean)){
+      for(const key of ['heard','understanding','reasons'])if(key in h){delete h[key];changed=true}
+    }
+  }
+  return changed
 }
-function reasonsFor(m,box,afterSave,expanded=false,latest=false){
-  const stats=state.stats[m.id]
-  const h=latest?lastMistake(stats):stats?.history?.[0]
-  box.replaceChildren()
-  if(!h||h.ok)return
-  const before=mistakeReasons(h)
-  const selected=i=>reasonCodes[i].some(code=>before.includes(code))
-  const hasSpecific=reasonCodes.slice(0,4).some(c=>c.some(v=>before.includes(v)))
-  box.innerHTML='<details '+(expanded?'open':'')+'><summary>오답 원인 '+(latest?'수정':'선택')+'</summary><div class="reasonGrid">'+reasonNames.map((x,i)=>'<label><input type="checkbox" '+(selected(i)&&!(i===4&&hasSpecific)?'checked':'')+'> '+x+'</label>').join('')+'</div><button class="blue wideStudy" data-reason-save>저장</button></details>'
-  const inputs=[...box.querySelectorAll('input')],temp=inputs[4]
-  inputs.forEach((b,i)=>b.onchange=()=>{
-    if(b.checked){if(i===4)inputs.slice(0,4).forEach(x=>x.checked=false);else temp.checked=false}
-    if(!inputs.some(x=>x.checked))temp.checked=true
-  })
-  const button=box.querySelector('[data-reason-save]')
-  button.onclick=async()=>{
-    if(button.disabled)return
-    button.disabled=true
-    const oldHistory=stats.history,oldLast=stats.lastWrong
-    const specific=inputs.slice(0,4).flatMap((b,i)=>b.checked?(selected(i)?reasonCodes[i].filter(code=>before.includes(code)):[reasonCodes[i][0]]):[])
-    const reasons=specific.length?specific:[5]
-    const updated={...h,reasons}
-    // The most recent wrong can be older than the latest (correct) answer.
-    // Also handle a retained lastWrong that has aged out of the 20-attempt history.
-    stats.history=oldHistory?.map(x=>!x.ok&&x.time===h.time?{...x,reasons}:x)
-    stats.lastWrong=updated
+function translationCheck(m,box,afterSave){
+  box.innerHTML='<label class="translationCheck"><input type="checkbox" data-translation-blocked> 바로 직역 안 됨</label>'
+  const input=box.querySelector('input')
+  input.checked=!!state.stats[m.id]?.translationBlocked
+  input.dataset.translationId=m.id
+  input.onchange=async()=>{
+    const stats=state.stats[m.id]
+    if(!stats)return
+    const before=stats.translationBlocked
+    const checked=input.checked
+    input.disabled=true
+    stats.translationBlocked=checked
     try{
       await save()
-      if(!box.isConnected)return
-      box.querySelector('details').open=false
-      afterSave?.()
-    } catch {stats.history=oldHistory;stats.lastWrong=oldLast}
-    finally {button.disabled=false}
+      for(const other of document.querySelectorAll('[data-translation-blocked]'))if(other.dataset.translationId===m.id)other.checked=checked
+      afterSave?.(checked)
+    }catch{
+      if(before===undefined)delete stats.translationBlocked;else stats.translationBlocked=before
+      input.checked=!!before
+    }finally{input.disabled=false}
   }
+}
+function reviewTranslationChanged(checked){
+  if(wrongReason===0&&!checked)review(!$('reviewPicker').hidden)
 }
 function noteKey(n){return JSON.stringify([n.lid,n.start,n.end,n.indices])}
 function mergeNotes(current,incoming,known){
