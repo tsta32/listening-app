@@ -5,11 +5,76 @@ const day = () => new Date().toLocaleDateString('sv-SE')
 const statusMsg = (s) => ($('status').textContent = s)
 const allLines = () => [...demos, ...state.packs].flatMap((p) => p.lines)
 let selectedLine = null
+const conversionStorageKey = 'loop.azure.conversionQueue.v1'
+function readConversionQueue() {
+  try {
+    const value = JSON.parse(localStorage.getItem(conversionStorageKey) || '[]')
+    return Array.isArray(value) ? value.filter(id => typeof id === 'string' && id.length <= 200) : []
+  } catch { return [] }
+}
+const conversionIds = new Set(readConversionQueue())
+let conversionMode = conversionIds.size > 0
+function saveConversionQueue() {
+  try {
+    // Only IDs for still-eligible lines; never persist speech keys or content.
+    localStorage.setItem(conversionStorageKey,JSON.stringify(pendingConversions().map(l => l.id)))
+    return true
+  } catch {
+    toast('변환 대기열을 기기에 저장하지 못했어요. 앱을 닫으면 사라질 수 있어요.')
+    return false
+  }
+}
+function pendingConversions() {
+  const eligible = new Map(allLines().filter(l => !azureVoice(l)).map(l => [l.id,l]))
+  return [...conversionIds].map(id => eligible.get(id)).filter(Boolean)
+}
+function selectConversions() {
+  selectedLine = null
+  conversionMode = true
+  $('includeExisting').checked = false
+}
+function toggleConversion(line) {
+  if (busy || !line || azureVoice(line)) return
+  if (conversionIds.has(line.id)) conversionIds.delete(line.id)
+  else conversionIds.add(line.id)
+  saveConversionQueue()
+  selectConversions()
+  updateManage()
+}
+function queueAllConversions() {
+  if (busy) return
+  for (const l of allLines()) if (!azureVoice(l)) conversionIds.add(l.id)
+  saveConversionQueue()
+  selectConversions()
+  updateManage()
+}
 function generationQueue() {
-  if (selectedLine) return [selectedLine]
-  return $('includeExisting').checked ? allLines().filter(l => !azureVoice(l)) : queue()
+  if (selectedLine) return azureVoice(selectedLine) ? [] : [selectedLine]
+  if ($('includeExisting').checked) return allLines().filter(l => !azureVoice(l))
+  return conversionMode ? pendingConversions() : queue()
 }
 $('includeExisting').onchange = updateManage
+click('conversionScope', () => { selectConversions(); updateManage() })
+click('defaultScope', () => {
+  selectedLine = null
+  conversionMode = false
+  $('includeExisting').checked = false
+  updateManage()
+})
+click('allConversions', queueAllConversions)
+click('clearConversions', () => {
+  if (busy) return
+  conversionIds.clear()
+  saveConversionQueue()
+  updateManage()
+})
+$('conversionList').onclick = e => {
+  const btn = e.target.closest('[data-unqueue]')
+  if (!btn || busy) return
+  conversionIds.delete(btn.dataset.unqueue)
+  saveConversionQueue()
+  updateManage()
+}
 click('clearTarget', () => {
   selectedLine = null
   updateManage()
@@ -27,7 +92,22 @@ function updateManage() {
   $('clearTarget').hidden = !selectedLine || busy
   $('includeLabel').hidden = $('batch').hidden = opt.hidden = !!selectedLine
   $('includeExisting').disabled = busy
+  const pending = pendingConversions()
+  $('conversionControls').hidden = !!selectedLine
+  $('conversionScope').textContent = '변환 대기열 ' + pending.length
+  on('conversionScope', conversionMode && !$('includeExisting').checked)
+  on('defaultScope', !conversionMode && !$('includeExisting').checked)
+  $('conversionItems').hidden = !!selectedLine
+  $('conversionCount').textContent = '변환 대기열 · ' + pending.length + '문장'
+  $('conversionList').innerHTML = pending.map(l =>
+    '<div class="conversionEntry"><span>' + esc(l.en) + '</span><button data-unqueue="' + esc(l.id).replaceAll('"','&quot;') + '"' + (busy ? ' disabled' : '') + '>빼기</button></div>'
+  ).join('') || '<p class="info">문장 목록에서 변환할 음원을 추가하세요.</p>'
+  $('clearConversions').disabled = busy || !pending.length
+  $('allConversions').disabled = busy || !allLines().some(l => !azureVoice(l))
+  $('conversionScope').disabled = $('defaultScope').disabled = busy
   $('one').textContent = selectedLine ? '선택 문장 생성' : '한 문장 생성'
+  $('batch').textContent = $('includeExisting').checked ? '전체 Azure 변환' :
+    conversionMode ? '대기열 일괄 생성' : '나머지 일괄 생성'
   fillOld.hidden = !needsBlanks().length
   $('add').textContent = fillOld.hidden
     ? '생성 목록에 추가'
@@ -410,6 +490,13 @@ async function generate(batch) {
     )
   )
     return
+  if (batch && $('includeExisting').checked) {
+    // After paid-generation confirmation, retain the entire unfinished conversion job.
+    for (const x of work) conversionIds.add(x.id)
+    conversionMode = true
+  }
+  if (batch && conversionMode && !saveConversionQueue())
+    return statusMsg('대기열을 저장하지 못해 일괄 생성을 시작하지 않았어요.')
   busy = true
   cancel = false
   updateManage()
@@ -420,6 +507,7 @@ async function generate(batch) {
       if (azureVoice(x) || await io(x.ready ? 'azure-' + x.id : x.id)) throw Error('기존 저장본 발견 · 새로고침해 주세요.')
       const clip = await azure({ ...x, tone: x.tone || 'serious' }, key, plan.get(x))
       await storeClip(x, clip)
+      if (conversionIds.delete(x.id)) saveConversionQueue()
       if (x === selectedLine) selectedLine = null
       updateManage()
       if (!clip.t) estimated++
@@ -453,7 +541,7 @@ async function generate(batch) {
   } catch (e) {
     statusMsg(e.message + ' 자동 재시도하지 않아요.')
   } finally {
-    $('includeExisting').checked = false
+    // Keep the selected generation scope so interrupted jobs can resume the same queue.
     $('continueApprox').checked = false
     $('key').value = ''
     busy = false
