@@ -1029,6 +1029,8 @@ async function restore(file) {
           (v.stage == null ||
             (Number.isInteger(v.stage) && v.stage >= 0 && v.stage <= 9)) &&
           (v.dueAt == null || Number.isSafeInteger(v.dueAt)) &&
+          (v.wrongExcluded==null||typeof v.wrongExcluded==='boolean') &&
+          (v.lastWrong==null||(v.lastWrong.ok===false&&Number.isSafeInteger(v.lastWrong.time)&&(v.lastWrong.reasons==null||(Array.isArray(v.lastWrong.reasons)&&v.lastWrong.reasons.length<=6&&v.lastWrong.reasons.every(i=>Number.isInteger(i)&&i>=0&&i<6))))) &&
           (v.questions == null ||
             (Array.isArray(v.questions) &&
               v.questions.length <= 20 &&
