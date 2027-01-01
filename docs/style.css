@@ -836,3 +836,6 @@ dialog {border-color:#345775}
 .scoreFold {margin:12px 0;color:#aac1d6}
 .scoreFold summary {cursor:pointer;padding:10px 0}
 #nextChunkSentence,.chunkQuizRow {scroll-margin-bottom:calc(94px + env(safe-area-inset-bottom))}
+#paper .reasonGrid label,.reasonGrid label {display:flex;gap:8px;align-items:center;min-height:60px;padding:12px 10px;font-size:17px;font-weight:700;cursor:pointer}
+.reasonGrid input {width:22px;height:22px;flex:none;margin:0}
+[data-reason-save] {min-height:52px;width:100%;font-size:17px;font-weight:800}
