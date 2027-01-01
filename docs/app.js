@@ -2264,7 +2264,7 @@ function renderChunkQuiz(group, count, due, fav) {
   if(retry){
     studySpeed=.5
     $('studySpeed').value='0.5'
-    $('listen').textContent='▶ 오답 자동 배속'
+    $('listen').textContent='▶ 구절 듣기 · 자동'
     $('studySpeed').addEventListener('change',()=>{auto=false})
   }
   function replay(){
