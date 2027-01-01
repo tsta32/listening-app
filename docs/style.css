@@ -777,3 +777,37 @@ dialog {border-color:#345775}
 .chunkWordWrong {color:#ffaaa6}
 .chunkYourAnswer {font-size:15px;overflow-wrap:anywhere;color:#ffbeb9;margin:8px 0}
 #nextChunkSentence {width:100%;padding:15px;margin-top:12px}
+
+/* Compact study navigation and the active meaning unit */
+.studyTabs{display:flex;gap:4px;padding:4px;background:#091c30;border-radius:14px;margin:10px 0 15px}
+.studyTabs button{flex:1;min-height:43px;padding:7px 3px;background:transparent;color:#b1c6da}
+.studyTabs .on{background:#183d52;color:#54f3e9}
+.wideStudy,.resumeStudy,.packEntry,#moreQuiz{display:block;width:100%;min-height:48px;margin:10px 0}
+.resumeStudy{color:#44f1e4;background:#0c3444}
+#studySummary progress{width:100%;height:8px;accent-color:#22e0dc;margin:15px 0 8px}
+#studySummary .studyTabs{margin:0}
+#studySummary select{margin-bottom:15px}
+.packEntry{display:grid;grid-template-columns:1fr auto;text-align:left;gap:8px;padding:17px;background:#0d2237;border:1px solid #213c54;border-radius:15px}
+.packEntry b,.termOpen,#noteList p,#termTitle{overflow-wrap:anywhere}
+.packEntry b{font-size:16px}
+.packEntry span{color:#63e6df}
+.packEntry small{grid-column:1/-1;color:#a8bed0;font-size:13px}
+.dueCard{text-align:center;padding:25px 18px}
+.dueCard h2{color:#5af2e3;font-size:36px;margin:10px 0 18px}
+.dueCard p,#reviewBody small{color:#a6bfd4}
+#examBack{margin-bottom:10px}
+#question #studySpeed{width:86px;margin:0;padding:9px 6px;font-size:15px}
+#chunkRows .chunkQuizRow:not(.activeChunkQuiz):not([data-verdict]){--unit-color:#8196aa;border-color:transparent;padding-block:4px}
+.chunkQuizRow:not(.activeChunkQuiz)> .chunkQuizActions,.chunkQuizRow:not(.activeChunkQuiz):not([data-verdict]) .chunkQuizFoot,.chunkQuizRow[data-verdict]> .chunkQuizActions{display:none}
+#chunkRows .chunkQuizRow[data-verdict]{background:transparent;padding-block:8px}
+#chunkRows .chunkQuizRow[data-verdict=correct] .chunkQuizWords{color:#8debb7}
+#chunkRows .chunkQuizRow[data-verdict=wrong] .chunkQuizWords{color:#ffaaa6}
+[data-row-result] summary{font-size:13px;padding:10px 0;color:#a8bed0}
+[data-reasons] label,#sheet label{display:block;padding:7px 0}
+[data-reasons] input{accent-color:#21dfd7}
+#termWords button{margin:3px 0;font-size:17px}
+#termWords [aria-pressed=true]{background:#2ae5da;color:#032639}
+#termHint{display:block;margin:12px 0;color:#a5bdd1}
+.termOpen{font-size:20px;background:none;text-align:left;color:#68e4df;padding-left:0}
+#noteList{margin-bottom:20px}
+#noteList p{white-space:pre-wrap}

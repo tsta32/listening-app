@@ -1118,7 +1118,7 @@ async function listen(m, button, entire = false) {
         entire ? pcm : pcm.subarray(Math.round(m.a * hz), Math.round(m.b * hz)),
       ),
     )
-    sample.playbackRate = rate
+    sample.playbackRate = page===2&&$('studySpeed')?studySpeed:rate
     button.textContent = 'Ⅱ 정지'
     await sample.play()
   } catch {
@@ -1338,7 +1338,8 @@ $('reviewScript').onclick = async e => {
       q = state.marks
         .filter(quizMark)
         .indexOf(m)
-      return go(2)
+      if(checkedQuiz)return beginStudy([{parts:[m]}],false,true)
+      return go(2,'extra')
     }
     if (task === 'ask') return askLoop(m)
     if (
@@ -1660,7 +1661,8 @@ async function assess(blob, ctl, token, grade, expected) {
     clearTimeout(timer)
   }
 }
-function askLoop(m) {
+function askLoop(m,context=true,term='',note=null) {
+  const promptSource=context?source(m).en:excerpt(m)
   const history = () =>
     (state.stats[m.id]?.questions || [])
       .map(
@@ -1674,8 +1676,9 @@ function askLoop(m) {
       .join('') || '<p>아직 질문이 없어요.</p>'
   sheet(
     'AI 질문 · 이력',
-    `<div style="overflow-wrap:anywhere"><p>${esc(source(m).en)}</p><mark>${esc(excerpt(m))}</mark><textarea id="askText" maxlength="500" rows="3" placeholder="여기서 어떤 소리가 줄어들어?"></textarea><p class="info" id="askStatus">문장·선택 범위·질문을 메모리앱 서버를 통해 OpenAI에 전송해요. 최근 20건은 기기와 백업에 남아요.</p><button class="blue" id="sendQuestion">유료 질문 보내기</button><div id="askHistory">${history()}</div></div>`,
+    `<div style="overflow-wrap:anywhere"><p>${esc(promptSource)}</p><mark>${esc(term||excerpt(m))}</mark><textarea id="askText" maxlength="500" rows="3" placeholder="여기서 어떤 소리가 줄어들어?"></textarea><p class="info" id="askStatus">문장·선택 범위·질문을 메모리앱 서버를 통해 OpenAI에 전송해요. 최근 20건은 기기와 백업에 남아요.</p><button class="blue" id="sendQuestion">유료 질문 보내기</button><div id="askHistory">${history()}</div></div>`,
   )
+  if(term)$('askText').value='“'+term+'”의 사전적 뜻과 이 문맥의 의미, 쓰임을 간단히 정리해 줘.'
   click('sendQuestion', async () => {
     const input = $('askText'),
       button = $('sendQuestion'),
@@ -1707,8 +1710,8 @@ function askLoop(m) {
             {
               role: 'user',
               content: JSON.stringify({
-                sentence: source(m).en,
-                selection: excerpt(m),
+                sentence: promptSource,
+                selection: term||excerpt(m),
                 question,
               }),
             },
@@ -1720,6 +1723,17 @@ function askLoop(m) {
       if (!res.ok || typeof a !== 'string' || !a.trim()) throw Error()
       const s = (state.stats[m.id] ??= { wrong: 0, total: 0 })
       s.questions = [{ q: question, a }, ...(s.questions || [])].slice(0, 20)
+      if(note){
+        const copy=document.createElement('button')
+        copy.textContent='분석을 표현장 메모에 추가'
+        copy.onclick=async()=>{
+          if(note.memo.length+a.length+2>4000)return toast('메모 길이 제한을 초과해요.')
+          note.memo=(note.memo+'\n'+a).trim()
+          await save();copy.disabled=true;toast('분석을 저장했어요.')
+          if(page===1)notebook()
+        }
+        list.before(copy)
+      }
       list.innerHTML = history()
       input.value = ''
       status.textContent = '답변 도착 · 새 질문도 전송 시 과금돼요.'
@@ -1808,6 +1822,7 @@ function dueLabel(s) {
 }
 function recordAnswer(m, ok, time) {
   const s = (state.stats[m.id] ??= { wrong: 0, total: 0 })
+  if(!s.total)s.firstOK=ok
   s.total++
   if (!ok) {
     s.wrong++
@@ -2055,7 +2070,7 @@ async function prepareChunk(m) {
   m.b = b
 }
 // Direct-reading exercise: a sentence retains all its meaning units on screen.
-let chunkQuizTranslation = literal
+let chunkQuizTranslation = false
 function chunkGroups() {
   const groups = new Map()
   for (const part of chunkCards()) {
@@ -2098,9 +2113,11 @@ function chunkAttempt(m) {
 function renderChunkQuiz(group, count, due, fav) {
   const line = source(group.parts[0])
   const paper = $('paper')
+  const session=studySession
+  const singleReview=!!session?.review
   const whole = {id:'whole:'+line.id, line}
   paper.innerHTML = `
-  <div class="row"><button class="blue" id="listen">▶ 문장 듣기</button><span>${q+1} / ${count}</span></div>
+  <div class="row"><button class="blue" id="listen">${singleReview?'▶ 구절 듣기':'▶ 문장 듣기'}</button><select id="studySpeed" aria-label="시험 배속">${[.5,.625,.75,.875,1,1.25].map(x=>'<option '+(x===studySpeed?'selected':'')+' value="'+x+'">'+x+'×</option>').join('')}</select><span>${q+1} / ${count}</span></div>
   <div class="row chunkQuizTop"><button id="chunkQuizKo" aria-pressed="${chunkQuizTranslation}">해석 표시</button>
   <span id="chunkProgress" role="status">0 / ${group.parts.length}줄 채점</span></div>
   <div id="chunkRows"></div>
@@ -2109,6 +2126,8 @@ function renderChunkQuiz(group, count, due, fav) {
   <fieldset id="voiceOptions" class="info" style="border:none;padding:0;min-width:0"><label><input type="checkbox" id="onlineVoice" ${voiceEnabled ? 'checked' : ''}> 음성 인식 · 발음 평가</label><br>켠 상태로 말하면 메모리앱 음성 키로 녹음과 정답을 Azure에 전송해요. 31일 4시간 공유<input hidden type="password" autocomplete="off" id="voiceCode" placeholder="메모리앱 음성 전용 키"></fieldset>
   <textarea id="answer" hidden></textarea><button id="grade" hidden>채점</button><div id="take"></div></details>
   <button class="blue" id="nextChunkSentence" disabled>다음 문장</button>`
+  $('studySpeed').onchange=()=>{studySpeed=Number($('studySpeed').value);sample.playbackRate=studySpeed}
+  if(session)$('nextChunkSentence').textContent=q+1===count?'완료':singleReview?'다음 구절':'다음 문장'
   const rows = group.parts.map((m,i) => {
     const expected = excerpt(m)
     const words = tokens({en:expected})
@@ -2170,6 +2189,7 @@ function renderChunkQuiz(group, count, due, fav) {
       status(row,ok?'정답 기록 완료':'오답 · 복습 체크 목록에 등록됨')
       result.querySelector('[data-row-manual="true"]').hidden = ok
       result.querySelector('[data-row-manual="false"]').hidden = !ok
+      reasonsFor(row.m,result.querySelector('[data-reasons]'))
       progress()
     } catch {
       if (live()) status(row,'저장 실패 · 직접 판정으로 다시 저장하세요.')
@@ -2179,7 +2199,7 @@ function renderChunkQuiz(group, count, due, fav) {
     }
   }
   function submit(row, transcript, scores='') {
-    if (!row.ready || row.attempt) return
+    if (!row.ready || row.attempt || row.graded) return
     const values = row.fields.map(f=>f.value.trim())
     const voiceAnswer = typeof transcript === 'string'
     if (!voiceAnswer && recordingController) cancelVoice()
@@ -2205,12 +2225,16 @@ function renderChunkQuiz(group, count, due, fav) {
     result.innerHTML = `
       ${!pass && hasAnswer ? '<p class="chunkYourAnswer">내 답변 · '+esc(answer)+'</p>':''}
       ${scores.replace(/<button id="retrySpeech">[^<]*<\/button>/,'')}
-      <div class="chunkQuizActions"><button class="good" data-row-manual="true">정답으로 정정</button>
+      <button data-terms>단어 선택</button><div data-reasons></div>
+      ${singleReview?'<details><summary>전체 문맥</summary><p>'+esc(line.en)+'</p></details>':''}
+      <details class="correction"><summary>판정 정정 · AI 질문</summary><div class="chunkQuizActions"><button class="good" data-row-manual="true">정답으로 정정</button>
       <button class="bad" data-row-manual="false">오답으로 정정</button>
-      <button data-row-ask>AI 질문</button></div>`
+      <button data-row-ask>AI 질문</button></div></details>`
     button(row,'[data-row-manual="true"]').onclick = () => verdict(row,true)
     button(row,'[data-row-manual="false"]').onclick = () => verdict(row,false)
-    button(row,'[data-row-ask]').onclick = () => askLoop(row.m)
+    const context=()=>singleReview||rows.every(r=>r.graded)
+    button(row,'[data-terms]').onclick=()=>editNote(row.m,null,context())
+    button(row,'[data-row-ask]').onclick = () => askLoop(row.m,context())
     if (hasAnswer) verdict(row,pass).then(() => {
       if (live() && !voiceAnswer && active===row && row.graded) {
         const next = nextOpen(row)
@@ -2220,18 +2244,19 @@ function renderChunkQuiz(group, count, due, fav) {
     else status(row,'녹음을 확인하고 직접 판정하세요.')
   }
   click('chunkQuizKo',()=>{chunkQuizTranslation=!chunkQuizTranslation; showMeaning()})
-  click('listen',e=>{ $('recorded')?.pause(); listen(whole,e.target,true) })
+  click('listen',e=>{ $('recorded')?.pause(); if(singleReview){if(rows[0].ready)listen(rows[0].m,e.target)}else listen(whole,e.target,true) })
   $('onlineVoice').onchange = enableVoice
   enableVoice()
   click('discard',stopRecording)
   startMic = () => {
     const row=active
-    if (!row?.ready || row.attempt) return
+    if (!row?.ready || row.attempt || row.graded) return
     record(scores=>submit(row,$('answer').value,scores),row.expected)
   }
   click('mic',startMic)
   click('nextChunkSentence',()=>{
     if (!rows.every(r=>r.graded||r.unavailable)) return
+    if(session){session.index++;saveSession();return showStudy()}
     if (filterMode==='all' || (filterMode==='stars' && group.parts.some(fav)) ||
         (filterMode==='due' && group.parts.some(due))) q++
     quiz()
@@ -2273,6 +2298,21 @@ function renderChunkQuiz(group, count, due, fav) {
       listenButton.disabled=micButton.disabled=submitButton.disabled=false
       const previous=state.stats[m.id]
       status(row,'오답 '+(previous?.wrong||0)+'회 · '+dueLabel(previous))
+      const h=previous?.history?.[0]
+      if(session&&!singleReview&&h&&h.time>=session.since&&session.resume){
+        row.graded=true
+        row.box.dataset.verdict=h.ok?'correct':'wrong'
+        button(row,'.chunkQuizWords').textContent=row.expected
+        status(row,h.ok?'정답 기록 완료':'오답 · 복습 등록됨')
+        button(row,'.chunkQuizActions').hidden=submitButton.hidden=true
+        const result=button(row,'[data-row-result]')
+        result.hidden=false
+        result.innerHTML='<button data-terms>단어 선택</button><div data-reasons></div>'
+        button(row,'[data-terms]').onclick=()=>editNote(m)
+        reasonsFor(m,button(row,'[data-reasons]'))
+        progress()
+        if(active===row){const next=rows.find(r=>!r.graded);if(next)setActive(next);else $('mic').disabled=true}
+      }
     }).catch(()=>{
       if (!live()) return
       row.unavailable=true
@@ -2495,7 +2535,7 @@ click('full', () => {
   q = 0
   quiz()
 })
-function go(n) {
+function go(n,mode) {
   if (!ready||readingBusy) return
   if (page === 0) {
     remember()
@@ -2520,9 +2560,13 @@ function go(n) {
   if (n === 1) {
     reviewType = state.marks.some(m => m.full === false) ? 3 :
       state.marks.some(m => !m.full) ? 0 : state.marks.length ? 1 : 3
-    review()
+    reviewHome()
   }
-  if (n === 2) quiz()
+  if(n===2){
+    if(mode==='study')showStudy()
+    else if(mode==='extra'){studySession=null;examPanel('extra');quiz()}
+    else studyHome()
+  }
   if (n === 3) {updateManage();updateReadingManage();updateVoiceCredential()}
   window.scrollTo(0, 0)
 }

@@ -19,6 +19,7 @@
     <script defer src="fflate.js"></script>
     <script defer src="store.js"></script>
     <script defer src="app.js"></script>
+    <script defer src="study.js"></script>
     <script defer src="manage.js"></script>
   </head>
   <body>
@@ -95,7 +96,7 @@
           <small id="hint"></small>
         </article>
       </section>
-      <section id="review" hidden>
+      <section id="review" hidden><h1>복습</h1><div id="reviewHome"></div><div id="manualReview" hidden>
         <article class="player">
           <div class="row"><span id="reviewCategory">직독직해</span><button id="checkList" aria-expanded="false">체크 목록</button></div>
           <div id="reviewPicker" hidden>
@@ -126,10 +127,10 @@
           <div class="row reviewActions"><button data-task="test">시험</button><button data-task="open">연습에서 보기</button><button data-task="remove">체크 해제</button></div>
           <button data-task="ask">AI 질문 · 이력</button>
         </article>
-      </section>
+      </div></section>
       <section id="exam" hidden>
-        <h1>리스닝 시험</h1>
-        <button id="gap">구간 시험</button> <button id="full">문장 시험</button>
+        <h1 id="examHeading">리스닝 시험</h1><button id="examBack" hidden>‹ 목록</button><div id="studyHome"></div><div id="extraQuiz" hidden>
+        <button id="gap">구간 시험</button> <button id="full">문장 시험</button></div>
         <article id="question"></article>
       </section>
       <section id="manage" hidden>

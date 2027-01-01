@@ -1042,6 +1042,7 @@ async function restore(file) {
               v.history.length <= 20 &&
               v.history.every(
                 (h) =>
+                  (h.reasons==null||(Array.isArray(h.reasons)&&h.reasons.length<=6&&h.reasons.every(i=>Number.isInteger(i)&&i>=0&&i<6))) &&
                   Number.isSafeInteger(h.time) && typeof h.ok === 'boolean',
               ))),
       )
@@ -1074,6 +1075,7 @@ async function restore(file) {
     for (const m of data.marks)
       if (!next.marks.some((x) => x.id === m.id)) next.marks.push(m)
     next.readingTransfers=mergeReadingHistory(next.readingTransfers,data.readingTransfers)
+    if(data.notes!==undefined)next.notes=mergeNotes(next.notes||[],data.notes,known)
     next.stats = { ...data.stats, ...next.stats }
     next.stars = [...new Set(next.stars.concat(data.stars))]
     if (data.latest) next.latest = data.latest
