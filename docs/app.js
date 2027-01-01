@@ -1958,7 +1958,7 @@ function clozePrompt(line, ranges) {
   }
   return html.concat(words.slice(cursor).map(esc)).join(' ')
 }
-function setupWordFields(fields) {
+function setupWordFields(fields, complete) {
   fields.forEach((input, i) => {
     const move = () => fields[i + 1]?.focus()
     input.oninput = (e) => {
@@ -1970,7 +1970,8 @@ function setupWordFields(fields) {
           if (j === fields.length) break
           fields[j++].value = word
         }
-        fields[Math.min(j, fields.length - 1)].focus()
+        if (complete && j >= fields.length && fields.every(f=>f.value.trim())) complete()
+        else fields[Math.min(j, fields.length - 1)].focus()
       }
     }
     input.onkeydown = (e) => {
@@ -1981,7 +1982,8 @@ function setupWordFields(fields) {
       } else if (e.key === ' ' || e.key === 'Enter') {
         e.preventDefault()
         if (fields[i + 1]) move()
-        else if (e.key === 'Enter') $('grade').click()
+        else if (complete && fields.every(f=>f.value.trim())) complete()
+        else if (!complete && e.key === 'Enter') $('grade').click()
       }
     }
   })
@@ -2027,6 +2029,236 @@ async function prepareChunk(m) {
   m.a = a
   m.b = b
 }
+// Direct-reading exercise: a sentence retains all its meaning units on screen.
+let chunkQuizTranslation = literal
+function chunkGroups() {
+  const groups = new Map()
+  for (const part of chunkCards()) {
+    if (!groups.has(part.lid)) groups.set(part.lid,{ parts:[] })
+    groups.get(part.lid).parts.push(part)
+  }
+  return [...groups.values()]
+}
+function chunkAttempt(m) {
+  const time = Date.now(), initialId = m.id
+  const baseline = state.stats[initialId] ? structuredClone(state.stats[initialId]) : null
+  const existing = state.marks.includes(m)
+  let added = false, savedVerdict
+  return async ok => {
+    if (savedVerdict === ok) return
+    savedVerdict = undefined
+    if (!ok && !existing && !added) {
+      m.id = uid()
+      adoptChunkProgress(m)
+      state.marks.push(m)
+      added = true
+    }
+    if (ok && added) {
+      state.marks = state.marks.filter(x => x !== m)
+      const old = m.id
+      m.id = initialId
+      state.stars = [...new Set(state.stars.map(id => id === old ? initialId : id))]
+      if (state.stats[old]) state.stats[initialId] = state.stats[old]
+      delete state.stats[old]
+      added = false
+    }
+    const questions = state.stats[m.id]?.questions
+    if (baseline || questions)
+      state.stats[m.id] = { ...(baseline || {wrong:0,total:0}), ...(questions ? {questions} : {}) }
+    else delete state.stats[m.id]
+    await recordAnswer(m,ok,time)
+    savedVerdict = ok
+  }
+}
+function renderChunkQuiz(group, count, due, fav) {
+  const line = source(group.parts[0])
+  const paper = $('paper')
+  const whole = {id:'whole:'+line.id, line}
+  paper.innerHTML = `
+  <div class="row"><button class="blue" id="listen">▶ 문장 듣기</button><span>${q+1} / ${count}</span></div>
+  <div class="row chunkQuizTop"><button id="chunkQuizKo" aria-pressed="${chunkQuizTranslation}">해석 표시</button>
+  <span id="chunkProgress" role="status">0 / ${group.parts.length}줄 채점</span></div>
+  <div id="chunkRows"></div>
+  <details id="chunkVoice" class="info"><summary>말하기 · 발음 평가</summary>
+  <p id="chunkVoiceTarget"></p><button id="mic">말하기</button><button id="discard" hidden>취소</button>
+  <fieldset id="voiceOptions" class="info" style="border:none;padding:0;min-width:0"><label><input type="checkbox" id="onlineVoice" ${voiceEnabled ? 'checked' : ''}> 음성 인식 · 발음 평가</label><br>켠 상태로 말하면 메모리앱 음성 키로 녹음과 정답을 Azure에 전송해요. 31일 4시간 공유<input hidden type="password" autocomplete="off" id="voiceCode" placeholder="메모리앱 음성 전용 키"></fieldset>
+  <textarea id="answer" hidden></textarea><button id="grade" hidden>채점</button><div id="take"></div></details>
+  <button class="blue" id="nextChunkSentence" disabled>다음 문장</button>`
+  const rows = group.parts.map((m,i) => {
+    const expected = excerpt(m)
+    const words = tokens({en:expected})
+    const box = document.createElement('section')
+    box.className = 'chunkQuizRow'
+    box.dataset.chunkRow = String(i)
+    box.innerHTML = `
+      <div class="chunkQuizActions">
+        <button data-row-listen aria-label="${i+1}번째 줄 듣기" disabled>▶ 줄 듣기</button>
+        <button data-row-mic aria-label="${i+1}번째 줄 말하기" disabled>말하기</button>
+        <button data-row-star aria-label="${i+1}번째 줄 즐겨찾기" aria-pressed="${fav(m)}">${fav(m)?'★':'☆'}</button>
+      </div>
+      <div class="english chunkQuizWords">${clozePrompt({en:expected},[{start:0,end:words.length-1}])}</div>
+      <p class="chunkQuizMeaning" hidden>${esc(reviewMeaning(m))}</p>
+      <div class="chunkQuizFoot"><span data-row-status class="info">구간 준비 중…</span><button class="blue" data-row-submit disabled>제출</button></div>
+      <div data-row-result hidden></div>`
+    $('chunkRows').append(box)
+    return {m,i,expected,words,box,fields:[...box.querySelectorAll('.part')],ready:false,unavailable:false,graded:false,attempt:null,busy:false}
+  })
+  const live = () => $('paper') === paper && page === 2
+  let active = rows[0]
+  function button(row,selector) { return row.box.querySelector(selector) }
+  function status(row,value) { button(row,'[data-row-status]').textContent = value }
+  function showMeaning() {
+    on('chunkQuizKo',chunkQuizTranslation)
+    $('chunkQuizKo').setAttribute('aria-pressed',String(chunkQuizTranslation))
+    for (const row of rows) button(row,'.chunkQuizMeaning').hidden = !chunkQuizTranslation
+  }
+  function progress() {
+    const done = rows.filter(r=>r.graded).length
+    $('chunkProgress').textContent = done+' / '+rows.length+'줄 채점'
+    $('nextChunkSentence').disabled = !rows.every(r=>r.graded || r.unavailable)
+  }
+  function setActive(row) {
+    if (active && active !== row) {
+      cancelVoice()
+      $('take').innerHTML = ''
+      $('answer').value = ''
+    }
+    active = row
+    for (const r of rows) r.box.classList.toggle('activeChunkQuiz',r===row)
+    $('chunkVoiceTarget').textContent = (row.i+1)+'번째 줄 말하기'
+    $('mic').disabled = !!row.attempt || !row.ready
+  }
+  function nextOpen(row) {
+    return rows.slice(row.i+1).find(r=>r.ready&&!r.graded&&!r.attempt) ||
+      rows.find(r=>r.ready&&!r.graded&&!r.attempt)
+  }
+  async function verdict(row,ok) {
+    if (row.busy || !row.attempt) return
+    row.busy = true
+    const result = button(row,'[data-row-result]')
+    for (const b of result.querySelectorAll('button')) b.disabled = true
+    try {
+      await row.attempt(ok)
+      if (!live()) return
+      row.graded = true
+      row.box.dataset.verdict = ok?'correct':'wrong'
+      status(row,ok?'정답 기록 완료':'오답 · 복습 체크 목록에 등록됨')
+      result.querySelector('[data-row-manual="true"]').hidden = ok
+      result.querySelector('[data-row-manual="false"]').hidden = !ok
+      progress()
+    } catch {
+      if (live()) status(row,'저장 실패 · 직접 판정으로 다시 저장하세요.')
+    } finally {
+      row.busy = false
+      if (live()) for (const b of result.querySelectorAll('button')) b.disabled = false
+    }
+  }
+  function submit(row, transcript, scores='') {
+    if (!row.ready || row.attempt) return
+    const values = row.fields.map(f=>f.value.trim())
+    const voiceAnswer = typeof transcript === 'string'
+    if (!voiceAnswer && recordingController) cancelVoice()
+    const answer = voiceAnswer ? transcript.trim() : values.map(v=>v||'—').join(' ')
+    const hasAnswer = voiceAnswer ? !!norm(answer) : values.some(Boolean)
+    if (!hasAnswer && !(row===active && recordingURL)) {
+      row.fields[0]?.focus()
+      return toast('이 줄의 답을 입력해 주세요.')
+    }
+    const matches = row.words.map((word,i)=>norm(word) === norm(values[i]))
+    const pass = voiceAnswer ? !!norm(answer) && norm(answer)===norm(row.expected) : matches.every(Boolean)
+    row.attempt = chunkAttempt(row.m)
+    button(row,'[data-row-submit]').hidden = true
+    button(row,'[data-row-mic]').disabled = true
+    row.fields.forEach((f,i) => {
+      const word = document.createElement('strong')
+      word.textContent = row.words[i].replace(/[.,!?;:]+$/,'')
+      word.className = (voiceAnswer ? pass : matches[i]) ? 'chunkWordRight':'chunkWordWrong'
+      f.replaceWith(word)
+    })
+    const result = button(row,'[data-row-result]')
+    result.hidden = false
+    result.innerHTML = `
+      ${!pass && hasAnswer ? '<p class="chunkYourAnswer">내 답변 · '+esc(answer)+'</p>':''}
+      ${scores.replace(/<button id="retrySpeech">[^<]*<\/button>/,'')}
+      <div class="chunkQuizActions"><button class="good" data-row-manual="true">정답으로 정정</button>
+      <button class="bad" data-row-manual="false">오답으로 정정</button>
+      <button data-row-ask>AI 질문</button></div>`
+    button(row,'[data-row-manual="true"]').onclick = () => verdict(row,true)
+    button(row,'[data-row-manual="false"]').onclick = () => verdict(row,false)
+    button(row,'[data-row-ask]').onclick = () => askLoop(row.m)
+    if (hasAnswer) verdict(row,pass).then(() => {
+      if (live() && !voiceAnswer && active===row && row.graded) {
+        const next = nextOpen(row)
+        if (next) next.fields[0]?.focus()
+      }
+    })
+    else status(row,'녹음을 확인하고 직접 판정하세요.')
+  }
+  click('chunkQuizKo',()=>{chunkQuizTranslation=!chunkQuizTranslation; showMeaning()})
+  click('listen',e=>{ $('recorded')?.pause(); listen(whole,e.target,true) })
+  $('onlineVoice').onchange = enableVoice
+  enableVoice()
+  click('discard',stopRecording)
+  startMic = () => {
+    const row=active
+    if (!row?.ready || row.attempt) return
+    record(scores=>submit(row,$('answer').value,scores),row.expected)
+  }
+  click('mic',startMic)
+  click('nextChunkSentence',()=>{
+    if (!rows.every(r=>r.graded||r.unavailable)) return
+    if (filterMode==='all' || (filterMode==='stars' && group.parts.some(fav)) ||
+        (filterMode==='due' && group.parts.some(due))) q++
+    quiz()
+    window.scrollTo(0,0)
+  })
+  for (const row of rows) {
+    const m=row.m
+    const listenButton=button(row,'[data-row-listen]')
+    const micButton=button(row,'[data-row-mic]')
+    const submitButton=button(row,'[data-row-submit]')
+    const starButton=button(row,'[data-row-star]')
+    row.fields.forEach(f => {
+      f.disabled=true
+      f.addEventListener('focus',()=>setActive(row))
+    })
+    setupWordFields(row.fields,()=>submit(row))
+    listenButton.onclick = () => {
+      if (recordingController) cancelVoice()
+      setActive(row)
+      listen(m,listenButton)
+    }
+    micButton.onclick = () => {
+      setActive(row)
+      $('chunkVoice').open=true
+      $('chunkVoice').scrollIntoView({block:'nearest'})
+      startMic()
+    }
+    starButton.onclick = () => {
+      star(m)
+      starButton.textContent=fav(m)?'★':'☆'
+      starButton.setAttribute('aria-pressed',String(fav(m)))
+    }
+    submitButton.onclick=()=>submit(row)
+    prepareChunk(m).then(()=>{
+      if (!live()) return
+      row.ready=true
+      row.fields.forEach(f=>f.disabled=false)
+      if (active===row) $('mic').disabled=false
+      listenButton.disabled=micButton.disabled=submitButton.disabled=false
+      const previous=state.stats[m.id]
+      status(row,'오답 '+(previous?.wrong||0)+'회 · '+dueLabel(previous))
+    }).catch(()=>{
+      if (!live()) return
+      row.unavailable=true
+      status(row,'구간 음원을 열 수 없어요.')
+      progress()
+    })
+  }
+  setActive(rows[0])
+  showMeaning()
+}
+
 function quizMark(m) {
   return m.start >= 0 && (full ? m.full === true : checkedQuiz ? m.full === false : m.full == null)
 }
@@ -2041,11 +2273,13 @@ function quiz() {
   const chunks = dictation && !fullReviewQuiz
   const all = cloze
     ? phraseCards()
-    : chunks ? chunkCards() : state.marks.filter(quizMark)
+    : chunks ? chunkGroups() : state.marks.filter(quizMark)
   const due = (m) => (state.stats[m.id]?.dueAt || 0) <= Date.now()
   const fav = (m) => state.stars.includes(m.id)
+  const dueItem = m => chunks ? m.parts.some(due) : due(m)
+  const favItem = m => chunks ? m.parts.some(fav) : fav(m)
   const pool = all.filter(
-    filterMode === 'due' ? due : filterMode === 'stars' ? fav : () => true,
+    filterMode === 'due' ? dueItem : filterMode === 'stars' ? favItem : () => true,
   )
   $('question').innerHTML =
     (!full && checkedQuiz ? '<p>체크한 줄 시험</p>' : '') +
@@ -2059,11 +2293,11 @@ function quiz() {
                 needsBlanks().length +
                 '개는 관리 → 기존 문장 빈칸용 복사로 지정할 수 있어요.'
               : '')
-          : chunks ? '의미 단위로 한 줄씩 듣고 입력 · 오답은 복습 체크 목록에 자동 추가' : '체크한 문장 · 문장 전체를 입력하세요.') +
+          : chunks ? '문장 전체를 줄별로 완성 · 마지막 칸에서 엔터/스페이스 또는 제출 · 오답은 자동 복습' : '체크한 문장 · 문장 전체를 입력하세요.') +
         '</p>'
       : '') +
     '<div class="filters">' +
-    ['전체 ' + all.length, '지금 복습 ' + all.filter(due).length, '★ 즐겨찾기']
+    ['전체 ' + all.length, '지금 복습 ' + all.filter(dueItem).length, '★ 즐겨찾기']
       .map(
         (label, i) =>
           '<button data-mode="' +
@@ -2108,6 +2342,7 @@ function quiz() {
     return
   }
   q %= pool.length
+  if (chunks) return renderChunkQuiz(pool[q],pool.length,due,fav)
   const m = pool[q],
     line = source(m),
     s = state.stats[m.id],
@@ -2122,7 +2357,7 @@ function quiz() {
   const prompt = cloze
     ? clozePrompt(line, m.ranges)
     : dictation
-      ? chunks ? '이번 직독직해 줄을 받아쓰세요.' : '문장 전체를 받아쓰세요.'
+      ? '문장 전체를 받아쓰세요.'
       : tokens(line).map((word,j) => {
           if (j < m.start || j > m.end) return esc(word)
           const body = word.replace(/[.,!?;:]+$/, '')
@@ -2130,12 +2365,12 @@ function quiz() {
             '─'.repeat(body.length) + '</span>' + esc(word.slice(body.length))
         }).join(' ')
   $('paper').innerHTML = `
- <div class="row"><button class="blue" id="listen">${chunks ? '▶ 줄 듣기' : '▶ 문장 듣기'}</button><span>${q + 1} / ${pool.length}</span><button id="qStar" aria-label="즐겨찾기">${fav(m) ? '★' : '☆'}</button></div>
+ <div class="row"><button class="blue" id="listen">▶ 문장 듣기</button><span>${q + 1} / ${pool.length}</span><button id="qStar" aria-label="즐겨찾기">${fav(m) ? '★' : '☆'}</button></div>
  <details class="info"><summary>오답 ${s?.wrong || 0}회 · ${dueLabel(s)}</summary>총 ${s?.total || 0}회 · 최근 20회 표시
  ${(s?.history || []).map((h) => '<div>' + new Date(h.time).toLocaleString('ko-KR') + ' · ' + (h.ok ? '정답' : '오답') + '</div>').join('')}</details>
  <div class="english">${prompt}</div>
- <div id="entry"><textarea id="answer" rows="2" enterkeyhint="done" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" placeholder="${chunks ? '들은 줄' : dictation ? '문장 전체' : '빈칸에 들어갈 표현'} 입력"></textarea>
- <div class="row"><button id="mic">말하기</button><button class="blue" id="grade">${cloze || chunks ? '제출' : '정답 확인'}</button></div><button id="discard" hidden>취소</button><fieldset id="voiceOptions" class="info" style="border:none;padding:0;min-width:0"><label><input type="checkbox" id="onlineVoice" ${voiceEnabled ? 'checked' : ''}> 음성 인식 · 발음 평가</label><br>켠 상태로 말하면 메모리앱 음성 키로 녹음과 정답을 Azure에 전송해요. 31일 4시간 공유<input hidden type="password" autocomplete="off" id="voiceCode" placeholder="메모리앱 음성 전용 키"></fieldset></div><div id="take"></div>
+ <div id="entry"><textarea id="answer" rows="2" enterkeyhint="done" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" placeholder="${dictation ? '문장 전체' : '빈칸에 들어갈 표현'} 입력"></textarea>
+ <div class="row"><button id="mic">말하기</button><button class="blue" id="grade">${cloze ? '제출' : '정답 확인'}</button></div><button id="discard" hidden>취소</button><fieldset id="voiceOptions" class="info" style="border:none;padding:0;min-width:0"><label><input type="checkbox" id="onlineVoice" ${voiceEnabled ? 'checked' : ''}> 음성 인식 · 발음 평가</label><br>켠 상태로 말하면 메모리앱 음성 키로 녹음과 정답을 Azure에 전송해요. 31일 4시간 공유<input hidden type="password" autocomplete="off" id="voiceCode" placeholder="메모리앱 음성 전용 키"></fieldset></div><div id="take"></div>
  <div id="result"></div>`
   const fields = Array.from($('paper').querySelectorAll('.part'))
   if (cloze) {
@@ -2149,40 +2384,18 @@ function quiz() {
       '<span class="info">음원 생성 전 · 글로 풀기</span>',
     )
   }
-  let chunkReady = !chunks
-  if (chunks) {
-    const paper = $('paper')
-    const status = document.createElement('p')
-    status.className = 'info'
-    paper.querySelector('.english').before(status)
-    status.textContent = '구간 준비 중…'
-    $('listen').disabled = $('grade').disabled = $('mic').disabled = true
-    prepareChunk(m).then(() => {
-      if ($('paper') !== paper || page !== 2) return
-      chunkReady = true
-      status.remove()
-      $('listen').disabled = $('grade').disabled = $('mic').disabled = false
-    }).catch(() => {
-      if ($('paper') !== paper || page !== 2) return
-      status.textContent = '구간 음원을 열 수 없어요. 음원 상태를 확인하거나 다음 줄로 이동하세요.'
-      const next = document.createElement('button')
-      next.textContent = '다음 줄'
-      next.onclick = () => { q++; quiz() }
-      status.after(next)
-    })
-  }
   click('qStar', (e) => {
     star(m)
     e.target.textContent = fav(m) ? '★' : '☆'
   })
-  startMic = () => chunkReady && record(grade, expected)
+  startMic = () => record(grade, expected)
   click('mic', startMic)
   $('onlineVoice').onchange = enableVoice
   enableVoice()
   click('discard', stopRecording)
   click('listen', (e) => {
     $('recorded')?.pause()
-    if (chunkReady) listen(m, e.target, !chunks)
+    listen(m,e.target,true)
   })
   $('answer').onkeydown = (e) => {
     if (e.key === 'Enter' && !e.isComposing) {
@@ -2192,7 +2405,7 @@ function quiz() {
   }
   click('grade', () => grade())
   function grade(scores = '') {
-    if (!chunkReady || $('entry').hidden) return
+    if ($('entry').hidden) return
     const typed = cloze && !$('answer').value
     const values = fields.map((f) => f.value.trim())
     const answer = typed
@@ -2218,7 +2431,7 @@ function quiz() {
  <h2>${typed ? matches.filter(Boolean).length + ' / ' + answers.length + ' · ' : ''}${pass ? '정답' : answer ? '답변 불일치' : '수동 판정'}</h2>
  <div class="info">내 답변</div><div class="english">${esc(answer || (recordingURL ? '내 녹음 듣기' : '미입력'))}</div>
  <div class="info">정답</div><div class="english solution">${solution}</div>
- <p>${esc(chunks ? reviewMeaning(m) : line.ko)}</p>${scores}
+ <p>${esc(line.ko)}</p>${scores}
  <button class="blue" id="accept" ${!answer ? 'hidden' : ''}>${pass ? '정답' : '오답'}으로 기록하고 다음</button>
  <div class="info">직접 판정</div><div class="row"><button class="good" id="good">정답</button><button class="bad" id="bad">오답</button></div>`
     $('result').insertAdjacentHTML(
@@ -2227,75 +2440,9 @@ function quiz() {
     )
     click('askLoop', () => askLoop(m))
     let recorded = false
-    if (chunks && answer) {
-      // Save the single attempt now; manual correction replaces it, not adds another.
-      const time = Date.now()
-      const initialId = m.id
-      const baseline = state.stats[initialId] ? structuredClone(state.stats[initialId]) : null
-      const existing = state.marks.includes(m)
-      let added = false
-      let verdict = pass, savedVerdict
-      const info = document.createElement('p')
-      info.className = 'info'
-      $('accept').before(info)
-      const apply = async (ok) => {
-        if (savedVerdict === ok) return
-        savedVerdict = undefined
-        if (!ok && !existing && !added) {
-          m.id = uid()
-          adoptChunkProgress(m)
-          state.marks.push(m)
-          added = true
-        }
-        if (ok && added) {
-          state.marks = state.marks.filter(x => x !== m)
-          const old = m.id
-          m.id = initialId
-          state.stars = [...new Set(state.stars.map(id => id === old ? initialId : id))]
-          if (state.stats[old]) state.stats[initialId] = state.stats[old]
-          delete state.stats[old]
-          added = false
-        }
-        const questions = state.stats[m.id]?.questions
-        if (baseline || questions)
-          state.stats[m.id] = { ...(baseline || {wrong:0,total:0}), ...(questions ? {questions} : {}) }
-        else delete state.stats[m.id]
-        verdict = ok
-        try {
-          await recordAnswer(m, ok, time)
-          savedVerdict = ok
-          info.textContent = ok ? '정답 기록 완료' : '오답 · 복습 체크 목록에 등록됨'
-        } catch {
-          info.textContent = '저장 실패 · 다시 시도하세요.'
-          throw Error('저장 실패')
-        }
-      }
-      const result = $('result')
-      const buttons = ['accept','good','bad'].map($)
-      const busy = async (fn) => {
-        buttons.forEach(b => b.disabled = true)
-        try { await fn() } catch {} finally { buttons.forEach(b => b.disabled = false) }
-      }
-      $('accept').textContent = '다음 줄'
-      const advance = () => {
-        if (filterMode !== 'due' && (filterMode !== 'stars' || fav(m))) q++
-        quiz()
-        window.scrollTo(0,0)
-      }
-      click('accept', () => busy(async () => { await apply(verdict); if ($('result') === result) advance() }))
-      click('good', () => busy(async () => { await apply(true); if ($('result') === result) advance() }))
-      click('bad', () => busy(async () => { await apply(false); if ($('result') === result) advance() }))
-      busy(() => apply(pass))
-      return
-    }
     function commit(ok) {
       if (recorded) return
       recorded = true
-      if (chunks && !ok && !state.marks.includes(m)) {
-        m.id = uid()
-        adoptChunkProgress(m)
-        state.marks.push(m)
-      }
       recordAnswer(m, ok, Date.now())
       if (filterMode !== 'due' && (filterMode !== 'stars' || fav(m))) q++
       quiz()
