@@ -1031,6 +1031,7 @@ async function restore(file) {
           (v.dueAt == null || Number.isSafeInteger(v.dueAt)) &&
           (v.wrongExcluded==null||typeof v.wrongExcluded==='boolean') &&
           (v.reviewExcluded==null||typeof v.reviewExcluded==='boolean') &&
+          (v.translationBlocked==null||typeof v.translationBlocked==='boolean') &&
           (v.highlightedWords==null||(Array.isArray(v.highlightedWords)&&v.highlightedWords.length<=10000&&v.highlightedWords.every((i,j)=>Number.isSafeInteger(i)&&i>=0&&(!j||i>v.highlightedWords[j-1])))) &&
           (v.lastWrong==null||(v.lastWrong.ok===false&&Number.isSafeInteger(v.lastWrong.time)&&(v.lastWrong.reasons==null||(Array.isArray(v.lastWrong.reasons)&&v.lastWrong.reasons.length<=6&&v.lastWrong.reasons.every(i=>Number.isInteger(i)&&i>=0&&i<6))))) &&
           (v.questions == null ||
@@ -1081,6 +1082,7 @@ async function restore(file) {
     next.readingTransfers=mergeReadingHistory(next.readingTransfers,data.readingTransfers)
     if(data.notes!==undefined)next.notes=mergeNotes(next.notes||[],data.notes,known)
     next.stats = { ...data.stats, ...next.stats }
+    stripLegacyDiagnostics(next.stats)
     next.stars = [...new Set(next.stars.concat(data.stars))]
     if (data.latest) next.latest = data.latest
     await io('state', next, clips)
@@ -1110,7 +1112,7 @@ if ('serviceWorker' in navigator)
   navigator.serviceWorker
     .register('./sw.js')
     .then(() => navigator.serviceWorker.ready)
-    .then(() => ($('offline').textContent = '오프라인 준비 완료 · v1.6 (029)'))
+    .then(() => ($('offline').textContent = '오프라인 준비 완료 · v1.6 (030)'))
     .catch(
       () =>
         ($('offline').textContent =
