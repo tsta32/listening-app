@@ -593,7 +593,7 @@ click('stop', () => {
 })
 const blankInstruction =
   '각 문장의 뜻과 상황을 먼저 이해하고 듣는 사람이 놓치면 의미가 달라지는 내용을 모두 blanks 배열에 골라 줘. 명사·인물·장소·수치·일정·조건·부정·원인·결론·구동사 등에서 문맥상 중요한 것만 선택해. 개수나 품사를 일괄 적용하지 말고 서로 붙어 한 의미를 이루는 단어는 한 덩어리로 묶어. 원문 순서대로 겹치지 않는 연속된 어구를 그대로 복사해. blanks는 비우지 말고 문맥을 알 수 있는 부분은 남겨. en에는 빈칸 표시를 넣지 마.'
-const chunkInstruction = '각 문장에 chunks 배열도 넣어 줘. 각 항목은 ["영어 의미 단위","같은 부분을 영어 어순대로 직독직해한 한국어"] 형태로, 구동사와 관용 표현은 함께 묶고 보통 2~7단어씩 자연스럽게 나눠. 영어 부분을 공백 하나로 이으면 문장부호와 대소문자까지 en과 같아야 해.'
+const chunkInstruction = '각 문장에 chunks 배열도 넣어 줘. 각 항목은 ["영어 의미 단위","같은 부분을 영어 어순대로 직독직해한 한국어"] 형태로, 구동사와 관용 표현은 함께 묶고 단어 수보다 의미와 발화 흐름을 우선해. 짧은 문장은 통째로 두고 동사와 목적어, 전치사구를 억지로 나누지 마. 영어 부분을 공백 하나로 이으면 문장부호와 대소문자까지 en과 같아야 해.'
 function missingChunks() {
   return state.packs.flatMap(p => p.lines.filter(l => !chunksFor(l)))
 }
@@ -1042,6 +1042,7 @@ async function restore(file) {
               v.history.length <= 20 &&
               v.history.every(
                 (h) =>
+                  (h.reasons==null||(Array.isArray(h.reasons)&&h.reasons.length<=6&&h.reasons.every(i=>Number.isInteger(i)&&i>=0&&i<6))) &&
                   Number.isSafeInteger(h.time) && typeof h.ok === 'boolean',
               ))),
       )
@@ -1074,6 +1075,7 @@ async function restore(file) {
     for (const m of data.marks)
       if (!next.marks.some((x) => x.id === m.id)) next.marks.push(m)
     next.readingTransfers=mergeReadingHistory(next.readingTransfers,data.readingTransfers)
+    if(data.notes!==undefined)next.notes=mergeNotes(next.notes||[],data.notes,known)
     next.stats = { ...data.stats, ...next.stats }
     next.stars = [...new Set(next.stars.concat(data.stars))]
     if (data.latest) next.latest = data.latest
