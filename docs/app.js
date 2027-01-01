@@ -1537,19 +1537,36 @@ document.addEventListener('visibilitychange', () => {
 })
 const voiceHost =
   'https://memory-app-pronunciation-test.memory-app-voice-test.workers.dev'
+const voiceStorageKey = 'memory-app.voice-token:' + voiceHost
+const validVoiceToken = key => /^[0-9a-f]{64}$/.test(key)
 let voiceEnabled = true,
-  voiceToken = '',
+  voiceToken = readCredential(voiceStorageKey, validVoiceToken),
   nextVoice = 0,
   asking = false
+function updateVoiceCredential() {
+  const saved = readCredential(voiceStorageKey, validVoiceToken)
+  $('voiceKeyStatus').textContent = voiceToken && voiceToken !== saved
+    ? '다음 말하기에서 인증 후 저장'
+    : saved ? '이 기기에 저장됨' : '저장된 토큰 없음'
+  $('voiceForgetToken').disabled = !saved && !voiceToken
+}
+click('voiceReplaceToken', () => {
+  const input = $('voiceManageToken')
+  const value = input.value.trim()
+  if (!validVoiceToken(value)) return toast('음성 전용 키 64자리를 입력하세요.')
+  voiceToken = value
+  input.value = ''
+  updateVoiceCredential()
+})
+click('voiceForgetToken', () => {
+  if (!forgetCredential(voiceStorageKey)) return
+  voiceToken = ''
+  $('voiceManageToken').value = ''
+  updateVoiceCredential()
+  toast('이 기기의 음성 전용 키를 삭제했어요.')
+})
 function enableVoice(event) {
   voiceEnabled = $('onlineVoice').checked
-  if (!voiceEnabled) voiceToken = ''
-  if (voiceEnabled && !voiceToken) {
-    try {
-      voiceToken =
-        localStorage.getItem('memory-app.voice-token:' + voiceHost) || ''
-    } catch {}
-  }
   $('voiceCode').hidden = !voiceEnabled || !!voiceToken
   if (event && !$('voiceCode').hidden) $('voiceCode').focus()
   else $('voiceCode').value = ''
@@ -1598,8 +1615,12 @@ async function assess(blob, ctl, token, grade, expected) {
         Date.now() +
         1000 * Math.max(1, Number(res.headers.get('Retry-After')) || 1)
     if (res.status === 401) {
+      if (readCredential(voiceStorageKey, validVoiceToken) === token)
+        forgetCredential(voiceStorageKey)
       voiceToken = ''
+      $('voiceCode').value = ''
       $('voiceCode').hidden = false
+      updateVoiceCredential()
     }
     if (
       !res.ok ||
@@ -1616,6 +1637,10 @@ async function assess(blob, ctl, token, grade, expected) {
       return
     }
     voiceToken = token
+    saveCredential(voiceStorageKey, token, validVoiceToken)
+    $('voiceCode').value = ''
+    $('voiceCode').hidden = true
+    updateVoiceCredential()
     note.textContent = '내 녹음 · 발음 점수는 정답 판정에 반영되지 않아요.'
     $('answer').value = data.transcript
     let html = ''
@@ -2498,7 +2523,7 @@ function go(n) {
     review()
   }
   if (n === 2) quiz()
-  if (n === 3) {updateManage();updateReadingManage()}
+  if (n === 3) {updateManage();updateReadingManage();updateVoiceCredential()}
   window.scrollTo(0, 0)
 }
 nav.innerHTML = tabs

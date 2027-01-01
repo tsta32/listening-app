@@ -142,7 +142,15 @@
           <p id="offline">오프라인 준비 확인 중</p>
         </article>
         <article>
-          <h2>Memory 독해 단어 전송</h2><p>Memory에서 발급한 전송 전용 코드만 입력하세요.</p><input id="readingToken" type="password" autocomplete="off" placeholder="Loop 전송 코드"><button id="readingSaveToken">코드 저장</button><button id="readingForgetToken">코드 삭제</button><div id="readingHistory"></div></article><article>
+          <h2>Memory 독해 단어 전송</h2><p>Memory에서 발급한 전송 전용 코드만 입력하세요.</p><input id="readingToken" type="password" autocomplete="off" placeholder="Loop 전송 코드"><button id="readingSaveToken">코드 저장</button><button id="readingForgetToken">코드 삭제</button><div id="readingHistory"></div></article>
+        <article>
+          <h2>음성인식 전용 토큰</h2>
+          <p id="voiceKeyStatus" role="status"></p>
+          <input id="voiceManageToken" type="password" autocomplete="off" placeholder="Memory 음성 전용 키 64자리" />
+          <div class="row"><button id="voiceReplaceToken">등록·교체</button><button id="voiceForgetToken">삭제</button></div>
+          <small>다음 말하기 인증 성공 후 이 기기에만 저장해요. 백업에는 포함되지 않아요.</small>
+        </article>
+        <article>
           <h2>Azure 음원 생성</h2>
           <p>
             문제 목록에서 한 문장을 선택하거나 여기서 일괄 생성하세요. East US · Dragon
@@ -158,8 +166,10 @@
             id="key"
             type="password"
             autocomplete="off"
-            placeholder="East US Speech 키 · 저장 안 함"
+            placeholder="East US Speech 키"
           />
+          <div class="row"><span id="azureKeyStatus" role="status"></span><button id="azureForgetKey">저장 키 삭제</button></div>
+          <small>생성 성공 후 이 기기에만 저장해요. 교체하려면 새 키를 입력하고 생성하세요.</small>
           <div class="row" id="conversionControls">
             <button id="defaultScope">미생성 문장</button>
             <button id="conversionScope">변환 대기열 0</button>
