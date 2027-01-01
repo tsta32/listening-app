@@ -292,14 +292,19 @@ function catalog() {
     '<input id="lessonQuery" type="search" aria-label="문제 검색" placeholder="제목 또는 문장 검색">' +
     '<div class="catalogFilters">' +
       filters.map((f) => controls(...f)).join('') +
-      '</div><div id="catalogList"></div>',
+      '</div><div class="row"><button id="catalogQueue">변환 대기열 0</button><button id="catalogAllConversions">전체 대기열 추가</button></div><div id="catalogList"></div>',
   )
   const lineIndexes = new Map(allLines().map((l,i) => [l,i]))
   function lineStatus(l) {
     const voice = azureVoice(l)
     const label = voice ? 'Azure · ' + voice : !l.ready ? '음원 없음' :
       l.id.startsWith('demo') ? '기본 음원' : '가져온 음원'
-    const action = voice ? '' : '<button data-generate="' + lineIndexes.get(l) + '">Azure 생성</button>'
+    const queued = conversionIds.has(l.id)
+    const action = voice ? '' :
+      '<span class="conversionActions"><button data-queue="' + lineIndexes.get(l) +
+      '" aria-pressed="' + queued + '" class="' + (queued ? 'on' : '') + '">' +
+      (queued ? '대기열 추가됨 · 해제' : '변환 대기열 추가') + '</button>' +
+      '<button data-generate="' + lineIndexes.get(l) + '">Azure 생성</button></span>'
     return '<p><b class="' + (voice ? 'done' : 'waiting') + '">' + label +
       '</b> ' + esc([l.speaker,l.en].filter(Boolean).join(' · ')) + action + '</p>'
   }
@@ -323,6 +328,7 @@ function catalog() {
       (visible.map(row).join('') || '<p>조건에 맞는 문제가 없어요. 다른 필터를 골라보세요.</p>') +
       (samples.length ? '<details class="samplePacks"' + (query ? ' open' : '') + '><summary>기본 샘플 · ' +
         samples.length + '문제</summary>' + samples.map(row).join('') + '</details>' : '')
+    updateQueueButtons()
   }
   for (const [key, , choices] of filters) {
     const el = $('pick-' + key)
@@ -331,8 +337,40 @@ function catalog() {
       render()
     }
   }
+  function updateQueueButtons() {
+    $('catalogQueue').textContent = '변환 대기열 ' + pendingConversions().length
+    $('catalogAllConversions').disabled = busy || !allLines().some(l => !azureVoice(l) && !conversionIds.has(l.id))
+    for (const b of $('catalogList').querySelectorAll('[data-queue]')) {
+      const l = allLines()[Number(b.dataset.queue)]
+      const queued = !!l && conversionIds.has(l.id)
+      b.textContent = queued ? '대기열 추가됨 · 해제' : '변환 대기열 추가'
+      b.classList.toggle('on',queued)
+      b.setAttribute('aria-pressed',String(queued))
+      b.disabled = busy || !l || !!azureVoice(l)
+    }
+  }
+  click('catalogQueue', () => {
+    if (busy) return
+    selectConversions()
+    closeSheet()
+    go(3)
+    $('conversionItems').open = true
+    $('conversionControls').scrollIntoView({block:'center'})
+  })
+  click('catalogAllConversions', () => {
+    queueAllConversions()
+    updateQueueButtons()
+  })
   $('lessonQuery').oninput = render
   $('catalogList').onclick = (e) => {
+    const queued = e.target.closest('button[data-queue]')
+    if (queued) {
+      const line = allLines()[Number(queued.dataset.queue)]
+      if (busy || !line || !lineIndexes.has(line) || azureVoice(line)) return toast('생성 상태를 다시 확인하세요.')
+      toggleConversion(line)
+      updateQueueButtons()
+      return
+    }
     const target = e.target.closest('button[data-generate]')
     if (target) {
       const line = allLines()[Number(target.dataset.generate)]
