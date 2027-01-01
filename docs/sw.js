@@ -1,4 +1,4 @@
-const key = 'loop-listening-v1-020'
+const key = 'loop-listening-v1-021'
 const assets = [
   './',
   'index.html',
@@ -7,6 +7,7 @@ const assets = [
   'store.js',
   'manage.js',
   'study.js',
+  'work.js',
   'fflate.js',
   'manifest.webmanifest',
   'logo.svg',

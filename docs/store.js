@@ -147,6 +147,7 @@ async function init() {
     io('state'),
   ])
   registerChunks(demo,raw)
+  registerPractical(demo,raw)
   demos = [0, 3, 6].map((n, i) => ({
     id: 'sample' + i,
     title: ['회의 일정과 예약', '방문 및 배송 안내', '이동과 업무 보고'][i],
@@ -212,6 +213,6 @@ function validChunks(en, parts) {
     parts.map(p => p[0]).join(' ') === en
 }
 function chunksFor(line) {
-  const parts = line.chunks ?? builtInChunks.get(line.en)
+  const parts = line.chunks ?? practicalParts(line)
   return validChunks(line.en,parts) ? parts : null
 }

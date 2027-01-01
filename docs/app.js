@@ -1118,7 +1118,7 @@ async function listen(m, button, entire = false) {
         entire ? pcm : pcm.subarray(Math.round(m.a * hz), Math.round(m.b * hz)),
       ),
     )
-    sample.playbackRate = page===2&&$('studySpeed')?studySpeed:rate
+    sample.playbackRate = page===2&&$('linkedPlay')?1:page===2&&$('studySpeed')?studySpeed:rate
     button.textContent = 'Ⅱ 정지'
     await sample.play()
   } catch {
@@ -2209,6 +2209,7 @@ function renderChunkQuiz(group, count, due, fav) {
   }
   function submit(row, transcript, scores='') {
     if (!row.ready || row.attempt || row.graded) return
+    if(singleReview){auto=false;stopSample()}
     const values = row.fields.map(f=>f.value.trim())
     const voiceAnswer = typeof transcript === 'string'
     if (!voiceAnswer && recordingController) cancelVoice()
@@ -2258,7 +2259,28 @@ function renderChunkQuiz(group, count, due, fav) {
     }
   }
   click('chunkQuizKo',()=>{chunkQuizTranslation=!chunkQuizTranslation; showMeaning()})
-  click('listen',e=>{ $('recorded')?.pause(); if(singleReview){if(rows[0].ready)listen(rows[0].m,e.target)}else listen(whole,e.target,true) })
+  const retry=singleReview&&state.stats[rows[0].m.id]?.history?.[0]?.ok===false
+  let step=0,auto=retry
+  if(retry){
+    studySpeed=.5
+    $('studySpeed').value='0.5'
+    $('listen').textContent='▶ 오답 자동 배속'
+    $('studySpeed').addEventListener('change',()=>{auto=false})
+  }
+  function replay(){
+    if(!live()||!rows[0].ready)return
+    const wasPlaying=sampleId===rows[0].m.id
+    listen(rows[0].m,$('listen'))
+    if(!auto||wasPlaying)return
+    const token=serial
+    sample.addEventListener('ended',()=>{
+      if(!auto||!live()||token+1!==serial||rows[0].graded||step>=autoRates.length-1)return
+      studySpeed=autoRates[++step]
+      $('studySpeed').value=String(studySpeed)
+      replay()
+    },{once:true})
+  }
+  click('listen',e=>{ $('recorded')?.pause(); if(singleReview)replay();else listen(whole,e.target,true) })
   $('onlineVoice').onchange = enableVoice
   enableVoice()
   click('discard',stopRecording)

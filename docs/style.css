@@ -811,3 +811,12 @@ dialog {border-color:#345775}
 .termOpen{font-size:20px;background:none;text-align:left;color:#68e4df;padding-left:0}
 #noteList{margin-bottom:20px}
 #noteList p{white-space:pre-wrap}
+#realPrompt,.realAnswer{font-size:18px;line-height:1.6}
+.realAnswer{color:#87efcb}
+.missed{display:block;padding:12px 0;line-height:1.45}
+.missed input{accent-color:#fa9078}
+#linkedRows small{display:block;color:#99bfda}
+#linkedRows button{margin-top:8px}
+#linkedRows input[readonly]{opacity:.8}
+#workOptions label{margin:7px 0;line-height:1.6}
+#workOptions input{accent-color:#2ae5da}

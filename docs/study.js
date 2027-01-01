@@ -43,9 +43,10 @@ function studyHome(random=false) {
   const el=$('studyHome')
   el.innerHTML='<div class="studyTabs"><button id="byPack">문제별 시험</button><button id="byRandom">랜덤 시험</button></div>'+
     (saved?'<button class="resumeStudy" id="resumeStudy">▶ '+(saved.random?'랜덤':'문제별')+' 이어서 풀기 · '+(saved.index+1)+' / '+saved.ids.length+'</button>':'')+
-    '<article id="studySummary"></article><div id="packRows"></div><button id="moreQuiz">보조 시험 · 구간 / 핵심 빈칸</button>'
+    '<article id="studySummary"></article><div id="packRows"></div><button class="wideStudy" id="practicalList">실전 청취 · 내용 확인</button><button id="moreQuiz">보조 시험 · 구간 / 핵심 빈칸</button>'
   on('byPack',!random);on('byRandom',random)
   click('byPack',()=>studyHome());click('byRandom',()=>studyHome(true))
+  click('practicalList',practicalList)
   click('moreQuiz',()=>{examPanel('extra');$('gap').click()})
   if(saved)click('resumeStudy',()=>{studySession=saved;showStudy()})
   const summary=$('studySummary')
@@ -89,6 +90,8 @@ function beginStudy(groups,random=false,review=false){
   if(!review&&lastSession()&&!confirm('이전 이어풀기 위치를 새 시험으로 바꿀까요? 학습 기록은 유지돼요.'))return
   chunkQuizTranslation=false
   studySession={ids:groups.map(g=>review?chunkKey(g.parts[0]):g.parts[0].lid),index:0,random,review,since:Date.now()}
+  if(review)studySession.plan=groups
+  studySpeed=1
   saveSession()
   if(page!==2)go(2,'study')
   else showStudy()
@@ -109,7 +112,11 @@ function showStudy(){
   }
   q=s.index
   $('question').innerHTML='<div id="paper"></div>'
-  renderChunkQuiz(lookup.get(s.ids[q]),s.ids.length,null,m=>state.stars.includes(m.id))
+  const item=s.plan?.[q]||lookup.get(s.ids[q])
+  if(s.review)studySpeed=1
+  if(item.level>=4)return comprehension(source(item.parts[0]),item.parts)
+  if(item.level>=2)return expandedQuiz(item.parts,s)
+  renderChunkQuiz(item,s.ids.length,null,m=>state.stars.includes(m.id))
   window.scrollTo(0,0)
 }
 click('examBack',()=>studySession?.review?go(1):studyHome())
@@ -135,7 +142,7 @@ function reviewHome(tab=0){
   body.innerHTML='<article class="dueCard"><small>지금 풀 수 있는 구절</small><h2>'+due.length+'구절</h2><button id="dueStart" class="blue wideStudy" '+(!due.length?'disabled':'')+'>복습 시작</button>'+
     (next?'<p>다음 복습 · '+new Date(time(next)).toLocaleString('ko-KR',{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'})+'</p>':'')+
     '<small>오답 대기 '+pending.length+' · 직접 체크한 미학습 '+due.filter(m=>!graded(m)).length+' · 오늘 정답 '+completed+'</small></article>'
-  click('dueStart',()=>beginStudy(due.map(m=>({parts:[m]})),false,true))
+  click('dueStart',()=>beginStudy(reviewPlan(due),false,true))
   if(next){
     const t=new Date();t.setHours(24,0,0,0)
     let start=now
