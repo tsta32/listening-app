@@ -1,5 +1,5 @@
 'use strict'
-const sessionKey = 'loop.study.session.v1'
+try {localStorage.removeItem('loop.study.session.v1')} catch {}
 const drawKey = 'loop.study.draw.v1'
 function drawPreferences(){
   try {
@@ -19,29 +19,6 @@ function shuffled(groups) {
   }
   return a
 }
-function saveSession() {
-  if(studySession?.review) return
-  try {
-    if(!studySession) localStorage.removeItem(sessionKey)
-    else localStorage.setItem(sessionKey,JSON.stringify(studySession))
-  } catch { toast('시험 위치를 저장하지 못했어요.') }
-}
-function lastSession(){
-  try {
-    const s=JSON.parse(localStorage.getItem(sessionKey))
-    if(Array.isArray(s?.ids)&&Number.isInteger(s.index)&&s.index>=0&&s.index<s.ids.length&&Number.isSafeInteger(s.since)&&!s.review){
-      // Convert only unfinished items of an older sentence-level random session.
-      if(s.random&&!s.byChunk){
-        const pending=new Set(s.ids.slice(s.index))
-        const ids=chunkCards().filter(m=>pending.has(m.lid)&&
-          !(m.lid===s.ids[s.index]&&typeof s.done?.[chunkKey(m)]==='boolean')).map(chunkKey)
-        if(!ids.length)return
-        return {...s,ids:shuffled(ids),index:0,done:{},byChunk:true}
-      }
-      return s
-    }
-  } catch {}
-}
 function examPanel(mode) {
   $('studyHome').hidden=mode!=='home'
   $('extraQuiz').hidden=mode!=='extra'
@@ -55,16 +32,13 @@ function studyHome(random=false) {
   examPanel('home')
   $('question').replaceChildren()
   const groups=chunkGroups(), done=groups.filter(finishedGroup).length
-  const saved=lastSession()
   const el=$('studyHome')
   el.innerHTML='<div class="studyTabs"><button id="byPack">문제별 시험</button><button id="byRandom">랜덤 시험</button></div>'+
-    (saved?'<button class="resumeStudy" id="resumeStudy">▶ '+(saved.random?'랜덤':'문제별')+' 이어서 풀기 · '+(saved.index+1)+' / '+saved.ids.length+'</button>':'')+
     '<article id="studySummary"></article><div id="packRows"></div><button class="wideStudy" id="practicalList">실전 청취 · 내용 확인</button><button id="moreQuiz">보조 시험 · 구간 / 핵심 빈칸</button>'
   on('byPack',!random);on('byRandom',random)
   click('byPack',()=>studyHome());click('byRandom',()=>studyHome(true))
   click('practicalList',practicalList)
   click('moreQuiz',()=>{examPanel('extra');$('gap').click()})
-  if(saved)click('resumeStudy',()=>{studySession=saved;saveSession();showStudy()})
   const summary=$('studySummary')
   if(random) {
     summary.innerHTML='<label>출제 범위<select id="drawScope"><option>전체</option><option>미학습</option></select></label><label>출제 구절 수<select id="drawCount"><option>5</option><option selected>10</option><option>20</option><option>50</option><option>전체</option></select></label><button class="blue wideStudy" id="drawStart"></button>'
@@ -109,12 +83,10 @@ function studyHome(random=false) {
 }
 function beginStudy(groups,random=false,review=false){
   if(!groups.length)return
-  if(!review&&lastSession()&&!confirm('이전 이어풀기 위치를 새 시험으로 바꿀까요? 학습 기록은 유지돼요.'))return
   chunkQuizTranslation=false
   studySession={ids:groups.map(g=>review||random?chunkKey(g.parts[0]):g.parts[0].lid),index:0,random,byChunk:random,review,since:Date.now()}
   if(review)studySession.plan=groups
   studySpeed=1
-  saveSession()
   if(page!==2)go(2,'study')
   else showStudy()
 }
@@ -127,7 +99,6 @@ function showStudy(){
   if(s.index===s.ids.length){
     const review=s.review
     studySession=null
-    if(!review)saveSession()
     $('question').innerHTML='<h2>'+ (review?'복습':'시험')+' 종료</h2><button id="returnHome" class="blue wideStudy">'+(review?'복습으로':'시험 목록')+'</button>'
     click('returnHome',()=>review?go(1):studyHome(s.random))
     return
@@ -142,6 +113,7 @@ function showStudy(){
   window.scrollTo(0,0)
 }
 click('examBack',()=>studySession?.review?go(1):studyHome(!!studySession?.random))
+window.addEventListener('pageshow',e=>{if(e.persisted&&page===2&&studySession)studySession.review?go(1):studyHome(!!studySession.random)})
 function reviewCards(){
   const cards=new Map(chunkCards().map(m=>[chunkKey(m),m]))
   for(const m of state.marks)if(m.full===false&&!cards.has(chunkKey(m)))cards.set(chunkKey(m),m)
@@ -160,12 +132,22 @@ function wrongCards(excluded=false){
 async function changeWrong(m,task){
   const s=state.stats[m.id]
   if(!s)return
-  if(task==='reset-wrong'&&!confirm('이 구절의 누적 오답 횟수를 0으로 초기화할까요? 판정 이력과 복습 일정은 유지해요.'))return
+  if(task==='dismiss-wrong'&&!confirm('오답 목록에서 해제하고 누적 오답 횟수를 0으로 초기화할까요? 판정 이력과 복습 설정은 유지돼요.'))return
   const old={...s}
-  if(task==='reset-wrong'){s.wrong=0;s.wrongExcluded=true}
-  else s.wrongExcluded=task==='dismiss-wrong'
+  if(task==='dismiss-wrong'){s.wrong=0;s.wrongExcluded=true}
+  else s.wrongExcluded=false
   try{await save();if(page===1&&wrongPracticeActive)review()}
   catch{state.stats[m.id]=old}
+}
+async function toggleReviewExcluded(m){
+  const s=state.stats[m.id]
+  if(!s)return
+  const old={...s}
+  s.reviewExcluded=!s.reviewExcluded
+  try{
+    await save()
+    if(page===1){if(wrongPracticeActive)review();else reviewHome()}
+  }catch{state.stats[m.id]=old}
 }
 let wrongPracticeActive=false, wrongReason=-1
 function reviewHome(tab=0){
@@ -185,7 +167,8 @@ function reviewHome(tab=0){
   }
   if(tab===2){review();return}
   if(tab===1)return notebook()
-  const all=reviewCards().filter(graded), now=Date.now(), time=m=>state.stats[m.id]?.dueAt||0
+  const gradedCards=reviewCards().filter(graded), excluded=gradedCards.filter(m=>state.stats[m.id].reviewExcluded)
+  const all=gradedCards.filter(m=>!state.stats[m.id].reviewExcluded), now=Date.now(), time=m=>state.stats[m.id]?.dueAt||0
   const completed=all.filter(m=>{const h=state.stats[m.id]?.history?.[0];return h?.ok&&new Date(h.time).toDateString()===new Date(now).toDateString()}).length
   const due=all.filter(m=>time(m)<=now).sort((a,b)=>time(a)-time(b))
   const future=all.filter(m=>time(m)>now).sort((a,b)=>time(a)-time(b))
@@ -195,6 +178,19 @@ function reviewHome(tab=0){
     (next?'<p>다음 복습 · '+new Date(time(next)).toLocaleString('ko-KR',{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'})+'</p>':'')+
     '<small>오답 대기 '+pending.length+' · 오늘 정답 '+completed+'</small></article>'
   click('dueStart',()=>beginStudy(reviewPlan(due),false,true))
+  if(excluded.length){
+    const list=document.createElement('details')
+    list.id='excludedReview'
+    list.innerHTML='<summary>복습 제외 · '+excluded.length+'구절</summary>'
+    for(const m of excluded){
+      const row=document.createElement('p');row.className='row'
+      const label=document.createElement('span');label.textContent=excerpt(m)
+      const button=document.createElement('button');button.textContent='다시 포함'
+      button.onclick=()=>toggleReviewExcluded(m)
+      row.append(label,button);list.append(row)
+    }
+    body.append(list)
+  }
   if(state.marks.some(m=>m.full==null)){
     body.insertAdjacentHTML('beforeend','<button id="savedRanges" class="wideStudy">저장한 A–B 구간</button>')
     click('savedRanges',()=>{reviewType=0;reviewHome(2)})

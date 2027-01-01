@@ -1085,7 +1085,15 @@ function removeMark(m) {
 const reviewAudio = new Audio()
 const reviewCanvas = $('reviewWave').querySelector('canvas')
 let reviewItems = [], currentMark, reviewPeaks = [], reviewVersion = 0
-let reviewRate = 1, reviewLoop = false, reviewStep = null
+const reviewModeKey='loop.review.playback.v1'
+let reviewRate = 1, reviewMode = 0, reviewStep = null
+try {const saved=Number(localStorage.getItem(reviewModeKey));if([0,1,2].includes(saved))reviewMode=saved} catch {}
+function setReviewMode(mode){
+  reviewMode=mode
+  if(mode!==2)reviewStep=null
+  try{localStorage.setItem(reviewModeKey,String(mode))}catch{toast('재생 설정을 저장하지 못했어요.')}
+  reviewSpeed()
+}
 let reviewHidden = false, reviewTranslation = true
 function stopReview() {
   reviewVersion++
@@ -1136,7 +1144,12 @@ function reviewSpeed() {
   reviewAudio.playbackRate = speed
   $('reviewRate').textContent = speed.toFixed(3).replace(/0$/,'') + '×'
   on('reviewRamp',reviewStep !== null)
-  on('reviewRepeat',reviewLoop)
+  const repeat=$('reviewRepeat')
+  on('reviewRepeat',reviewMode!==0)
+  repeat.dataset.mode=String(reviewMode)
+  repeat.innerHTML=icon('repeat')+(reviewMode===2?'<span class="repeatOne">1</span>':'')
+  repeat.ariaLabel=['한 번 재생 후 정지','다음 구절 자동 재생','현재 구절 반복'][reviewMode]
+  repeat.title=repeat.ariaLabel
 }
 function playReview() {
   if (!reviewAudio.src) return
@@ -1189,7 +1202,8 @@ async function selectReview(m, autoplay = false) {
     const stats=state.stats[m.id],h=lastMistake(stats)
     const causes=reasonNames.filter((x,i)=>reasonCodes[i].some(code=>h?.reasons?.includes(code)))
     $('reviewInfo').textContent='누적 오답 '+stats.wrong+'회'+(h?' · '+attemptLabel(h).replace(' · 복습 등록',''):'')+(causes.length?' · '+causes.join(' / '):'')
-    $('reviewScript').querySelector('[data-task=dismiss-wrong]').hidden=!!stats.wrongExcluded
+    $('reviewScript').querySelector('[data-task=dismiss-wrong]').hidden=false
+    $('reviewScript').querySelector('[data-task=toggle-review]').textContent=stats.reviewExcluded?'복습에 다시 포함':'복습에서 제외'
     $('reviewScript').querySelector('[data-task=restore-wrong]').hidden=!stats.wrongExcluded
   }
   $('reviewScript').querySelector('[data-task=test]').hidden = wrongPracticeActive||m.start < 0
@@ -1229,15 +1243,11 @@ $('list').onclick = e => {
   if (btn) selectReview(reviewItems[+btn.dataset.review],true)
 }
 click('reviewPlay', () => reviewAudio.paused ? playReview() : reviewAudio.pause())
-click('reviewRepeat', () => {
-  reviewLoop = !reviewLoop
-  if (!reviewLoop) reviewStep = null
-  reviewSpeed()
-})
+click('reviewRepeat', () => setReviewMode((reviewMode+1)%3))
 click('reviewRamp', () => {
   reviewStep = reviewStep === null ? 0 : null
-  if (reviewStep !== null) reviewLoop = true
-  reviewSpeed()
+  if (reviewStep !== null) setReviewMode(2)
+  else reviewSpeed()
 })
 click('reviewFold', () => {reviewHidden = !reviewHidden; reviewDisplay()})
 click('reviewKo', () => {reviewTranslation = !reviewTranslation; reviewDisplay()})
@@ -1269,16 +1279,20 @@ reviewAudio.ontimeupdate = reviewAudio.onplay = reviewAudio.onpause = paintRevie
 reviewAudio.onended = () => {
   if (page !== 1 || !reviewAudio.ended) return
   reviewAudio.currentTime = 0
-  if (reviewLoop) {
+  if (reviewMode===2) {
     if (reviewStep !== null) reviewStep = Math.min(reviewStep+1,autoRates.length-1)
     playReview()
+  } else if(reviewMode===1){
+    const i=reviewItems.indexOf(currentMark)
+    if(i>=0&&i+1<reviewItems.length)selectReview(reviewItems[i+1],true)
   }
 }
 $('reviewScript').onclick = async e => {
     const task = e.target.dataset.task
     if (!task) return
     const m = currentMark
-    if(['dismiss-wrong','restore-wrong','reset-wrong'].includes(task))return changeWrong(m,task)
+    if(['dismiss-wrong','restore-wrong'].includes(task))return changeWrong(m,task)
+    if(task==='toggle-review')return toggleReviewExcluded(m)
     if(task==='terms')return editNote(m,null,true)
     if(task==='whole'){
       reviewAudio.pause()
@@ -2183,11 +2197,6 @@ function renderChunkQuiz(group, count, due, fav) {
       button(row,'[data-reasons]').hidden=false
       showMeaning()
       row.graded = true
-      if(session&&!singleReview){
-        session.done ||= {}
-        session.done[chunkKey(row.m)]=ok
-        saveSession()
-      }
       row.box.dataset.verdict = ok?'correct':'wrong'
       status(row,attemptLabel(state.stats[row.m.id]?.history?.[0]))
       result.querySelector('[data-row-manual="true"]').hidden = details.heard===true
@@ -2304,7 +2313,7 @@ function renderChunkQuiz(group, count, due, fav) {
   click('mic',startMic)
   click('nextChunkSentence',()=>{
     if (!rows.every(r=>r.graded||r.unavailable)) return
-    if(session){session.index++;session.done={};saveSession();return showStudy()}
+    if(session){session.index++;return showStudy()}
     if (filterMode==='all' || (filterMode==='stars' && group.parts.some(fav)) ||
         (filterMode==='due' && group.parts.some(due))) q++
     quiz()
@@ -2342,21 +2351,6 @@ function renderChunkQuiz(group, count, due, fav) {
       if(active?.graded&&!row.graded)setActive(row)
       const previous=state.stats[m.id]
       status(row,'오답 '+(previous?.wrong||0)+'회 · '+dueLabel(previous))
-      const h=previous?.history?.[0]
-      if(session&&!singleReview&&h&&typeof session.done?.[chunkKey(m)]==='boolean'){
-        row.graded=true
-        row.box.dataset.verdict=h.ok?'correct':'wrong'
-        button(row,'.chunkQuizWords').textContent=row.expected
-        status(row,attemptLabel(h))
-        button(row,'.chunkQuizActions').hidden=submitButton.hidden=true
-        const result=button(row,'[data-row-result]')
-        result.hidden=false
-        result.innerHTML='<button data-terms>단어·구문 정리</button><div data-reasons></div>'
-        button(row,'[data-terms]').onclick=()=>editNote(m)
-        reasonsFor(m,button(row,'[data-reasons]'),()=>advanceAfterReasons(row),!h.ok)
-        progress()
-        if(active===row){const next=rows.find(r=>!r.graded);if(next)setActive(next);else $('mic').disabled=true}
-      }
     }).catch(()=>{
       if (!live()) return
       row.unavailable=true
@@ -2576,6 +2570,7 @@ click('full', () => {
 })
 function go(n,mode) {
   if (!ready||readingBusy) return
+  if(n!==2||mode!=='study')studySession=null
   if (page === 0) {
     remember()
     pause()

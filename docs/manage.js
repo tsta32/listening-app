@@ -130,9 +130,9 @@ function updateManage() {
   const n = countClips(),
     todo = generationQueue()
   $('stats').textContent =
-    '전체 '+allLines().length+'문장 · 재생 가능 '+allLines().filter(l=>l.ready).length+'문장 · 약점 ' +
-    state.marks.filter((x) => !x.full).length +
-    '개 · 백업 추출 후 추가 ' +
+    '전체 '+allLines().length+'문장 · 재생 가능 '+allLines().filter(l=>l.ready).length+'문장 · 오답 ' +
+    wrongCards().length +
+    '구절 · 백업 추출 후 추가 ' +
     Math.max(0, n - (state.exported || 0)) +
     '개'
   $('pending').textContent = todo.length
@@ -1030,6 +1030,7 @@ async function restore(file) {
             (Number.isInteger(v.stage) && v.stage >= 0 && v.stage <= 9)) &&
           (v.dueAt == null || Number.isSafeInteger(v.dueAt)) &&
           (v.wrongExcluded==null||typeof v.wrongExcluded==='boolean') &&
+          (v.reviewExcluded==null||typeof v.reviewExcluded==='boolean') &&
           (v.lastWrong==null||(v.lastWrong.ok===false&&Number.isSafeInteger(v.lastWrong.time)&&(v.lastWrong.reasons==null||(Array.isArray(v.lastWrong.reasons)&&v.lastWrong.reasons.length<=6&&v.lastWrong.reasons.every(i=>Number.isInteger(i)&&i>=0&&i<6))))) &&
           (v.questions == null ||
             (Array.isArray(v.questions) &&

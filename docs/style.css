@@ -780,8 +780,7 @@ dialog {border-color:#345775}
 .studyTabs{display:flex;gap:4px;padding:4px;background:#091c30;border-radius:14px;margin:10px 0 15px}
 .studyTabs button{flex:1;min-height:43px;padding:7px 3px;background:transparent;color:#b1c6da}
 .studyTabs .on{background:#183d52;color:#54f3e9}
-.wideStudy,.resumeStudy,.packEntry,#moreQuiz{display:block;width:100%;min-height:48px;margin:10px 0}
-.resumeStudy{color:#44f1e4;background:#0c3444}
+.wideStudy,.packEntry,#moreQuiz{display:block;width:100%;min-height:48px;margin:10px 0}
 #studySummary progress{width:100%;height:8px;accent-color:#22e0dc;margin:15px 0 8px}
 #studySummary .studyTabs{margin:0}
 #studySummary select{margin-bottom:15px}
@@ -852,4 +851,7 @@ dialog {border-color:#345775}
 #reviewStandardFilters[hidden] {display:none!important}
 .wrongActions {display:flex;gap:7px;margin-top:12px;flex-wrap:wrap}
 .wrongActions button {flex:1;min-height:46px;font-size:15px}
-.wrongActions button[data-task=reset-wrong] {color:#ffa8a5}
+.wrongActions button[data-task=dismiss-wrong] {color:#ffa8a5}
+
+#reviewRepeat{position:relative}
+#reviewRepeat .repeatOne{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);font-size:11px;font-weight:800;line-height:1;pointer-events:none}
