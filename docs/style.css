@@ -855,3 +855,9 @@ dialog {border-color:#345775}
 
 #reviewRepeat{position:relative}
 #reviewRepeat .repeatOne{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);font-size:11px;font-weight:800;line-height:1;pointer-events:none}
+
+.reviewExcludeBtn{display:block;width:100%;min-height:46px;margin:8px 0 12px;border:1px solid #4c7487;color:#c8e9f3}
+.reviewExcludeBtn[hidden]{display:none}
+.wrongListEntry{padding:10px;margin:8px 0;border:1px solid #31516a;border-radius:12px}
+.wrongListEntry small{display:block;margin:6px 0;color:#b6c9db}
+.wrongListReasons summary{padding:8px 0;cursor:pointer}

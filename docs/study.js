@@ -139,14 +139,14 @@ async function changeWrong(m,task){
   try{await save();if(page===1&&wrongPracticeActive)review()}
   catch{state.stats[m.id]=old}
 }
-async function toggleReviewExcluded(m){
+async function toggleReviewExcluded(m,keepPicker=false){
   const s=state.stats[m.id]
   if(!s)return
   const old={...s}
   s.reviewExcluded=!s.reviewExcluded
   try{
     await save()
-    if(page===1){if(wrongPracticeActive)review();else reviewHome()}
+    if(page===1){if(wrongPracticeActive)review(keepPicker);else reviewHome()}
   }catch{state.stats[m.id]=old}
 }
 let wrongPracticeActive=false, wrongReason=-1
@@ -206,31 +206,49 @@ function reviewHome(tab=0){
     body.insertAdjacentHTML('beforeend','<article><b>복습 예정</b>'+dates.join('')+'</article>')
     setTimeout(()=>{if(page===1&&body.isConnected)reviewHome()},Math.min(2147483647,time(next)-now+100))
   }
-  const counts=reasonNames.map((x,i)=>[x,Object.values(state.stats).reduce((n,s)=>n+(s.history||[]).filter(h=>!h.ok&&reasonCodes[i].some(code=>h.reasons?.includes(code))).length,0)])
+  const counts=reasonNames.map((x,i)=>[x,Object.values(state.stats).reduce((n,s)=>n+(s.history||[]).filter(h=>!h.ok&&reasonCodes[i].some(code=>mistakeReasons(h).includes(code))).length,0)])
   if(counts.some(x=>x[1]))body.insertAdjacentHTML('beforeend','<article><b>오답 원인 · 구절별 최근 20회</b>'+counts.map(([x,n])=>'<p class="row">'+x+'<b>'+n+'회</b></p>').join('')+'</article>')
 }
-const reasonNames=['발음모름','뜻모름','해석속도','문장구조모름']
-// Keep the existing ZIP reason codes. Older word and idiom reasons share one category.
-const reasonCodes=[[2],[0,1],[3],[4]]
-function reasonsFor(m,box,afterSave,expanded=false){
-  const h=state.stats[m.id]?.history?.[0]
+const reasonNames=['발음모름','뜻모름','해석속도','문장구조모름','단순실수(임시)']
+// Reuse legacy code 5 for temporary mistakes, and preserve word/idiom codes.
+const reasonCodes=[[2],[0,1],[3],[4],[5]]
+function mistakeReasons(h){
+  if(!h||h.ok)return []
+  const specific=(h.reasons||[]).filter(code=>code!==5)
+  return specific.length?specific:[5]
+}
+function reasonsFor(m,box,afterSave,expanded=false,latest=false){
+  const stats=state.stats[m.id]
+  const h=latest?lastMistake(stats):stats?.history?.[0]
   box.replaceChildren()
   if(!h||h.ok)return
-  box.innerHTML='<details '+(expanded?'open':'')+'><summary>오답 원인 선택</summary><div class="reasonGrid">'+reasonNames.map((x,i)=>'<label><input type="checkbox" '+(reasonCodes[i].some(code=>h.reasons?.includes(code))?'checked':'')+'> '+x+'</label>').join('')+'</div><button class="blue wideStudy" data-reason-save>저장</button></details>'
+  const before=mistakeReasons(h)
+  const selected=i=>reasonCodes[i].some(code=>before.includes(code))
+  const hasSpecific=reasonCodes.slice(0,4).some(c=>c.some(v=>before.includes(v)))
+  box.innerHTML='<details '+(expanded?'open':'')+'><summary>오답 원인 '+(latest?'수정':'선택')+'</summary><div class="reasonGrid">'+reasonNames.map((x,i)=>'<label><input type="checkbox" '+(selected(i)&&!(i===4&&hasSpecific)?'checked':'')+'> '+x+'</label>').join('')+'</div><button class="blue wideStudy" data-reason-save>저장</button></details>'
+  const inputs=[...box.querySelectorAll('input')],temp=inputs[4]
+  inputs.forEach((b,i)=>b.onchange=()=>{
+    if(b.checked){if(i===4)inputs.slice(0,4).forEach(x=>x.checked=false);else temp.checked=false}
+    if(!inputs.some(x=>x.checked))temp.checked=true
+  })
   const button=box.querySelector('[data-reason-save]')
   button.onclick=async()=>{
     if(button.disabled)return
     button.disabled=true
-    const before=h.reasons, stats=state.stats[m.id], oldLast=stats.lastWrong
-    h.reasons=[...box.querySelectorAll('input')].flatMap((b,i)=>b.checked?(reasonCodes[i].some(code=>before?.includes(code))?reasonCodes[i].filter(code=>before.includes(code)):[reasonCodes[i][0]]):[])
-    if(before?.includes(5))h.reasons.push(5)
-    stats.lastWrong={...h}
+    const oldHistory=stats.history,oldLast=stats.lastWrong
+    const specific=inputs.slice(0,4).flatMap((b,i)=>b.checked?(selected(i)?reasonCodes[i].filter(code=>before.includes(code)):[reasonCodes[i][0]]):[])
+    const reasons=specific.length?specific:[5]
+    const updated={...h,reasons}
+    // The most recent wrong can be older than the latest (correct) answer.
+    // Also handle a retained lastWrong that has aged out of the 20-attempt history.
+    stats.history=oldHistory?.map(x=>!x.ok&&x.time===h.time?{...x,reasons}:x)
+    stats.lastWrong=updated
     try{
       await save()
       if(!box.isConnected)return
       box.querySelector('details').open=false
       afterSave?.()
-    } catch {h.reasons=before;stats.lastWrong=oldLast}
+    } catch {stats.history=oldHistory;stats.lastWrong=oldLast}
     finally {button.disabled=false}
   }
 }
