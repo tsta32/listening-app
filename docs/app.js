@@ -1100,6 +1100,7 @@ function setReviewMode(mode){
   reviewSpeed()
 }
 let reviewHidden = false, reviewTranslation = true
+let reviewHighlightMode=false, reviewHighlightBusy=false
 function stopReview() {
   reviewVersion++
   reviewAudio.pause()
@@ -1136,11 +1137,61 @@ function paintReview() {
     $('reviewPlay').ariaLabel = reviewAudio.paused ? '재생' : '일시정지'
   }
 }
+function renderReviewWords(m){
+  const host=$('reviewText')
+  if(!m||!wrongPracticeActive||m.start<0){
+    host.textContent=m?excerpt(m):''
+    return
+  }
+  const highlighted=new Set(state.stats[m.id]?.highlightedWords||[])
+  const words=tokens(source(m)).slice(m.start,m.end+1)
+  host.replaceChildren()
+  words.forEach((word,i)=>{
+    if(i)host.append(' ')
+    const w=document.createElement(reviewHighlightMode?'button':'span')
+    w.className='reviewWord'
+    w.textContent=word
+    w.classList.toggle('highlighted',highlighted.has(i))
+    if(reviewHighlightMode){
+      w.type='button'
+      w.dataset.highlightWord=String(i)
+      w.setAttribute('aria-pressed',String(highlighted.has(i)))
+    }
+    host.append(w)
+  })
+}
+async function toggleReviewHighlight(e){
+  const b=e.target.closest('[data-highlight-word]')
+  if(!b||!reviewHighlightMode||!wrongPracticeActive||reviewHighlightBusy||reviewHidden||!currentMark)return
+  const m=currentMark, stats=state.stats[m.id], i=Number(b.dataset.highlightWord)
+  if(!stats||!Number.isInteger(i)||i<0||i>m.end-m.start)return
+  const before=stats.highlightedWords, next=new Set(before||[])
+  if(next.has(i))next.delete(i);else next.add(i)
+  stats.highlightedWords=[...next].sort((a,b)=>a-b)
+  b.classList.toggle('highlighted',next.has(i))
+  b.setAttribute('aria-pressed',String(next.has(i)))
+  reviewHighlightBusy=true
+  try{await save()}
+  catch{
+    if(before===undefined)delete stats.highlightedWords;else stats.highlightedWords=before
+    if(currentMark===m&&wrongPracticeActive)renderReviewWords(m)
+  }finally{reviewHighlightBusy=false}
+}
+$('reviewText').onclick=toggleReviewHighlight
+click('reviewHighlight',()=>{
+  if(!currentMark||!wrongPracticeActive||reviewHidden)return
+  reviewHighlightMode=!reviewHighlightMode
+  renderReviewWords(currentMark)
+  reviewDisplay()
+})
 function reviewDisplay() {
   $('reviewFold').setAttribute('aria-checked',String(!reviewHidden))
   on('reviewFold',!reviewHidden)
   on('reviewKo',reviewTranslation)
   $('reviewText').hidden = reviewHidden
+  $('reviewHighlight').hidden=!wrongPracticeActive||reviewHidden||!currentMark||currentMark.start<0
+  on('reviewHighlight',reviewHighlightMode)
+  $('reviewHighlight').setAttribute('aria-pressed',String(reviewHighlightMode))
   $('reviewLiteral').hidden = reviewHidden || !reviewTranslation
   $('reviewKo').hidden = !$('reviewLiteral').textContent
 }
@@ -1217,7 +1268,7 @@ async function selectReview(m, autoplay = false) {
   }
   const length = m.b-m.a
   $('reviewTitle').textContent = library().find(p => p.id === m.pid)?.title || '복습'
-  $('reviewText').textContent = excerpt(m)
+  renderReviewWords(m)
   $('reviewLiteral').textContent = reviewMeaning(m)
   $('reviewInfo').textContent = dueLabel(state.stats[m.id]) + ' · 오답 ' + (state.stats[m.id]?.wrong || 0) + '회'
   $('wrongContext').hidden=!wrongPracticeActive

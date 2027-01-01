@@ -868,3 +868,10 @@ dialog {border-color:#345775}
 #reviewFirst svg,#reviewLast svg{fill:currentColor;stroke-width:1px}
 #question .chunkQuizTop{flex-wrap:wrap}
 #question #studyRamp{font-size:14px}
+
+.reviewScriptTools{flex-wrap:wrap}
+#reviewScript #reviewHighlight.on{background:#ffd96a;color:#20251c}
+#reviewText .reviewWord,#reviewScript #reviewText button.reviewWord{display:inline;padding:1px 1px;min-height:0;min-width:0;border:0;border-radius:4px;background:transparent;box-shadow:none;font:inherit;color:inherit;line-height:inherit;max-width:100%;overflow-wrap:anywhere}
+#reviewText .reviewWord.highlighted,#reviewScript #reviewText button.reviewWord.highlighted{background:#ffe078;color:#1a2732}
+#reviewText button.reviewWord{cursor:pointer;touch-action:manipulation}
+#reviewText button.reviewWord:focus-visible{outline:2px solid #24e5e8;outline-offset:2px}
