@@ -2045,7 +2045,7 @@ function setupWordFields(fields, complete) {
       } else if (e.key === ' ' || e.key === 'Enter') {
         e.preventDefault()
         if (fields[i + 1]) move()
-        else if (complete && fields.every(f=>f.value.trim())) complete()
+        else if (complete && (e.key==='Enter'||fields.every(f=>f.value.trim()))) complete()
         else if (!complete && e.key === 'Enter') $('grade').click()
       }
     }
@@ -2138,9 +2138,10 @@ function renderChunkQuiz(group, count, due, fav) {
   const paper = $('paper')
   const session=studySession
   const singleReview=!!session?.review
+  const singleUnit=singleReview||!!session?.byChunk
   const whole = {id:'whole:'+line.id, line}
   paper.innerHTML = `
-  <div class="row"><button class="blue" id="listen">${singleReview?'▶ 구절 듣기':'▶ 문장 듣기'}</button><select id="studySpeed" aria-label="시험 배속">${[.5,.625,.75,.875,1,1.25].map(x=>'<option '+(x===studySpeed?'selected':'')+' value="'+x+'">'+x+'×</option>').join('')}</select><span>${q+1} / ${count}</span></div>
+  <div class="row"><button class="blue" id="listen">${singleUnit?'▶ 구절 듣기':'▶ 문장 듣기'}</button><select id="studySpeed" aria-label="시험 배속">${[.5,.625,.75,.875,1,1.25].map(x=>'<option '+(x===studySpeed?'selected':'')+' value="'+x+'">'+x+'×</option>').join('')}</select><span>${q+1} / ${count}</span></div>
   <div class="row chunkQuizTop"><button id="chunkQuizKo" aria-pressed="${chunkQuizTranslation}">해석 표시</button>
   <span id="chunkProgress" role="status">0 / ${group.parts.length}줄 채점</span></div>
   <div id="chunkRows"></div>
@@ -2150,7 +2151,7 @@ function renderChunkQuiz(group, count, due, fav) {
   <textarea id="answer" hidden></textarea><button id="grade" hidden>채점</button><div id="take"></div></details>
   <button class="blue" id="nextChunkSentence" disabled>다음 문장</button>`
   $('studySpeed').onchange=()=>{studySpeed=Number($('studySpeed').value);sample.playbackRate=studySpeed}
-  if(session)$('nextChunkSentence').textContent=q+1===count?'완료':singleReview?'다음 구절':'다음 문장'
+  if(session)$('nextChunkSentence').textContent=q+1===count?'완료':singleUnit?'다음 구절':'다음 문장'
   const rows = group.parts.map((m,i) => {
     const expected = excerpt(m)
     const words = tokens({en:expected})
@@ -2219,17 +2220,19 @@ function renderChunkQuiz(group, count, due, fav) {
       status(row,ok?'정답 기록 완료':'오답 · 복습 체크 목록에 등록됨')
       result.querySelector('[data-row-manual="true"]').hidden = ok
       result.querySelector('[data-row-manual="false"]').hidden = !ok
-      reasonsFor(row.m,result.querySelector('[data-reasons]'))
+      reasonsFor(row.m,result.querySelector('[data-reasons]'),()=>advanceAfterReasons(row),!ok)
       progress()
       if(first&&active===row){
         const next=nextOpen(row)
         if(next){
           setActive(next)
-          if(!row.voiceAnswer)next.fields[0]?.focus({preventScroll:true})
-          next.box.scrollIntoView({block:'center'})
+          if(ok){
+            if(!row.voiceAnswer)next.fields[0]?.focus({preventScroll:true})
+            next.box.scrollIntoView({block:'center'})
+          }else row.box.scrollIntoView({block:'start'})
         }else if(!$('nextChunkSentence').disabled){
           $('mic').disabled=true
-          $('nextChunkSentence').scrollIntoView({block:'center'})
+          if(ok)$('nextChunkSentence').scrollIntoView({block:'center'})
         }
       }
     } catch {
@@ -2239,19 +2242,22 @@ function renderChunkQuiz(group, count, due, fav) {
       if (live()) for (const b of result.querySelectorAll('button')) b.disabled = false
     }
   }
+  function advanceAfterReasons(row){
+    if(!live()||row.busy||recordingController)return
+    if(!$('nextChunkSentence').disabled)return $('nextChunkSentence').click()
+    const next=nextOpen(row)
+    if(next){setActive(next);next.box.scrollIntoView({block:'center'})}
+  }
   function submit(row, transcript, scores='') {
     if (!row.ready || row.attempt || row.graded) return
-    if(singleReview){auto=false;stopSample()}
+    if(singleUnit){auto=false;stopSample()}
     const values = row.fields.map(f=>f.value.trim())
     const voiceAnswer = typeof transcript === 'string'
     row.voiceAnswer=voiceAnswer
     if (!voiceAnswer && recordingController) cancelVoice()
     const answer = voiceAnswer ? transcript.trim() : values.map(v=>v||'—').join(' ')
     const hasAnswer = voiceAnswer ? !!norm(answer) : values.some(Boolean)
-    if (!hasAnswer && !(row===active && recordingURL)) {
-      row.fields[0]?.focus()
-      return toast('이 줄의 답을 입력해 주세요.')
-    }
+    const manualRecording = !hasAnswer && row===active && !!recordingURL
     const matches = row.words.map((word,i)=>norm(word) === norm(values[i]))
     const pass = voiceAnswer ? !!norm(answer) && norm(answer)===norm(row.expected) : matches.every(Boolean)
     row.attempt = chunkAttempt(row.m)
@@ -2266,7 +2272,7 @@ function renderChunkQuiz(group, count, due, fav) {
     const result = button(row,'[data-row-result]')
     result.hidden = false
     result.innerHTML = `
-      ${!pass && hasAnswer ? '<p class="chunkYourAnswer">내 답변 · '+esc(answer)+'</p>':''}
+      ${!pass && !manualRecording ? '<p class="chunkYourAnswer">내 답변 · '+esc(hasAnswer?answer:'미입력')+'</p>':''}
       <div class="correction"><button class="good" data-row-manual="true">정답으로 정정</button>
       <button class="bad" data-row-manual="false">오답으로 정정</button></div>
       <div data-reasons></div>
@@ -2275,10 +2281,10 @@ function renderChunkQuiz(group, count, due, fav) {
       ${scores.replace(/<button id="retrySpeech">[^<]*<\/button>/,'')}`
     button(row,'[data-row-manual="true"]').onclick = () => verdict(row,true)
     button(row,'[data-row-manual="false"]').onclick = () => verdict(row,false)
-    const context=()=>singleReview||rows.every(r=>r.graded)
+    const context=()=>singleUnit||rows.every(r=>r.graded)
     button(row,'[data-terms]').onclick=()=>editNote(row.m,null,context())
     button(row,'[data-row-ask]').onclick = () => askLoop(row.m,context())
-    if (hasAnswer) verdict(row,pass)
+    if (!manualRecording) verdict(row,pass)
     else {
       button(row,'[data-terms]').disabled=true
       button(row,'[data-row-ask]').disabled=true
@@ -2307,7 +2313,7 @@ function renderChunkQuiz(group, count, due, fav) {
       replay()
     },{once:true})
   }
-  click('listen',e=>{ $('recorded')?.pause(); if(singleReview)replay();else listen(whole,e.target,true) })
+  click('listen',e=>{ $('recorded')?.pause(); if(singleUnit)replay();else listen(whole,e.target,true) })
   enableVoice()
   click('discard',stopRecording)
   startMic = () => {
@@ -2327,7 +2333,7 @@ function renderChunkQuiz(group, count, due, fav) {
   for (const row of rows) {
     const m=row.m
     const listenButton=button(row,'[data-row-listen]')
-    if(singleReview)listenButton.hidden=true
+    if(singleUnit)listenButton.hidden=true
     const micButton=button(row,'[data-row-mic]')
     const submitButton=button(row,'[data-row-submit]')
     const starButton=button(row,'[data-row-star]')
@@ -2373,7 +2379,7 @@ function renderChunkQuiz(group, count, due, fav) {
         result.hidden=false
         result.innerHTML='<button data-terms>단어 선택</button><div data-reasons></div>'
         button(row,'[data-terms]').onclick=()=>editNote(m)
-        reasonsFor(m,button(row,'[data-reasons]'))
+        reasonsFor(m,button(row,'[data-reasons]'),()=>advanceAfterReasons(row),!h.ok)
         progress()
         if(active===row){const next=rows.find(r=>!r.graded);if(next)setActive(next);else $('mic').disabled=true}
       }

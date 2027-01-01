@@ -1,5 +1,12 @@
 'use strict'
 const sessionKey = 'loop.study.session.v1'
+const drawKey = 'loop.study.draw.v1'
+function drawPreferences(){
+  try {
+    const p=JSON.parse(localStorage.getItem(drawKey))
+    return {scope:['전체','미학습','즐겨찾기'].includes(p?.scope)?p.scope:'전체',count:['5','10','20','50','전체'].includes(p?.count)?p.count:'10'}
+  } catch {return {scope:'전체',count:'10'}}
+}
 let studySession, studySpeed = 1
 const graded = m => !!state.stats[m.id]?.total
 const finishedGroup = g => g.parts.every(graded)
@@ -23,7 +30,17 @@ function saveSession() {
 function lastSession(){
   try {
     const s=JSON.parse(localStorage.getItem(sessionKey))
-    if(Array.isArray(s?.ids)&&Number.isInteger(s.index)&&s.index>=0&&s.index<s.ids.length&&Number.isSafeInteger(s.since)&&!s.review)return s
+    if(Array.isArray(s?.ids)&&Number.isInteger(s.index)&&s.index>=0&&s.index<s.ids.length&&Number.isSafeInteger(s.since)&&!s.review){
+      // Convert only unfinished items of an older sentence-level random session.
+      if(s.random&&!s.byChunk){
+        const pending=new Set(s.ids.slice(s.index))
+        const ids=chunkCards().filter(m=>pending.has(m.lid)&&
+          !(m.lid===s.ids[s.index]&&typeof s.done?.[chunkKey(m)]==='boolean')).map(chunkKey)
+        if(!ids.length)return
+        return {...s,ids:shuffled(ids),index:0,done:{},byChunk:true}
+      }
+      return s
+    }
   } catch {}
 }
 function examPanel(mode) {
@@ -48,17 +65,23 @@ function studyHome(random=false) {
   click('byPack',()=>studyHome());click('byRandom',()=>studyHome(true))
   click('practicalList',practicalList)
   click('moreQuiz',()=>{examPanel('extra');$('gap').click()})
-  if(saved)click('resumeStudy',()=>{studySession=saved;showStudy()})
+  if(saved)click('resumeStudy',()=>{studySession=saved;saveSession();showStudy()})
   const summary=$('studySummary')
   if(random) {
-    summary.innerHTML='<label>출제 범위<select id="drawScope"><option>전체</option><option>미학습</option><option>즐겨찾기</option></select></label><label>문장 수<select id="drawCount"><option>5</option><option selected>10</option><option>20</option><option>50</option><option>전체</option></select></label><button class="blue wideStudy" id="drawStart"></button>'
-    const pool=()=>groups.filter([()=>true,untouched,starredGroup][$('drawScope').selectedIndex])
+    summary.innerHTML='<label>출제 범위<select id="drawScope"><option>전체</option><option>미학습</option><option>즐겨찾기</option></select></label><label>출제 구절 수<select id="drawCount"><option>5</option><option selected>10</option><option>20</option><option>50</option><option>전체</option></select></label><button class="blue wideStudy" id="drawStart"></button>'
+    const prefs=drawPreferences()
+    $('drawScope').value=prefs.scope
+    $('drawCount').value=prefs.count
+    const pool=()=>chunkCards().map(m=>({parts:[m]})).filter([()=>true,untouched,starredGroup][$('drawScope').selectedIndex])
     const count=()=>Math.min(Number($('drawCount').value)||Infinity,pool().length)
     function update(){
-      $('drawStart').textContent=count()?'랜덤 시험 시작 · '+count()+'문장':'출제 가능한 문장이 없어요'
+      $('drawStart').textContent=count()?'랜덤 시험 시작 · '+count()+'구절':'출제 가능한 구절이 없어요'
       $('drawStart').disabled=!count()
     }
-    $('drawScope').onchange=$('drawCount').onchange=update
+    $('drawScope').onchange=$('drawCount').onchange=()=>{
+      try {localStorage.setItem(drawKey,JSON.stringify({scope:$('drawScope').value,count:$('drawCount').value}))} catch {toast('출제 설정을 저장하지 못했어요.')}
+      update()
+    }
     update();click('drawStart',()=>beginStudy(shuffled(pool()).slice(0,count()),true))
     return
   }
@@ -89,7 +112,7 @@ function beginStudy(groups,random=false,review=false){
   if(!groups.length)return
   if(!review&&lastSession()&&!confirm('이전 이어풀기 위치를 새 시험으로 바꿀까요? 학습 기록은 유지돼요.'))return
   chunkQuizTranslation=false
-  studySession={ids:groups.map(g=>review?chunkKey(g.parts[0]):g.parts[0].lid),index:0,random,review,since:Date.now()}
+  studySession={ids:groups.map(g=>review||random?chunkKey(g.parts[0]):g.parts[0].lid),index:0,random,byChunk:random,review,since:Date.now()}
   if(review)studySession.plan=groups
   studySpeed=1
   saveSession()
@@ -100,14 +123,14 @@ function showStudy(){
   stopSample();cancelVoice()
   const s=studySession
   examPanel('run')
-  const lookup=new Map(s.review?reviewCards().map(m=>[chunkKey(m),{parts:[m]}]):chunkGroups().map(g=>[g.parts[0].lid,g]))
+  const lookup=new Map(s.review?reviewCards().map(m=>[chunkKey(m),{parts:[m]}]):s.byChunk?chunkCards().map(m=>[chunkKey(m),{parts:[m]}]):chunkGroups().map(g=>[g.parts[0].lid,g]))
   while(s.index<s.ids.length&&!lookup.has(s.ids[s.index]))s.index++
   if(s.index===s.ids.length){
     const review=s.review
     studySession=null
     if(!review)saveSession()
     $('question').innerHTML='<h2>'+ (review?'복습':'시험')+' 종료</h2><button id="returnHome" class="blue wideStudy">'+(review?'복습으로':'시험 목록')+'</button>'
-    click('returnHome',()=>review?go(1):studyHome())
+    click('returnHome',()=>review?go(1):studyHome(s.random))
     return
   }
   q=s.index
@@ -119,7 +142,7 @@ function showStudy(){
   renderChunkQuiz(item,s.ids.length,null,m=>state.stars.includes(m.id))
   window.scrollTo(0,0)
 }
-click('examBack',()=>studySession?.review?go(1):studyHome())
+click('examBack',()=>studySession?.review?go(1):studyHome(!!studySession?.random))
 function reviewCards(){
   const cards=new Map(chunkCards().map(m=>[chunkKey(m),m]))
   for(const m of state.marks)if(m.full===false&&!cards.has(chunkKey(m)))cards.set(chunkKey(m),m)
@@ -154,18 +177,31 @@ function reviewHome(tab=0){
     body.insertAdjacentHTML('beforeend','<article><b>복습 예정</b>'+dates.join('')+'</article>')
     setTimeout(()=>{if(page===1&&body.isConnected)reviewHome()},Math.min(2147483647,time(next)-now+100))
   }
-  const counts=reasonNames.map((x,i)=>[x,Object.values(state.stats).reduce((n,s)=>n+(s.history||[]).filter(h=>!h.ok&&h.reasons?.includes(i)).length,0)])
+  const counts=reasonNames.map((x,i)=>[x,Object.values(state.stats).reduce((n,s)=>n+(s.history||[]).filter(h=>!h.ok&&reasonCodes[i].some(code=>h.reasons?.includes(code))).length,0)])
   if(counts.some(x=>x[1]))body.insertAdjacentHTML('beforeend','<article><b>오답 원인 · 구절별 최근 20회</b>'+counts.map(([x,n])=>'<p class="row">'+x+'<b>'+n+'회</b></p>').join('')+'</article>')
 }
-const reasonNames=['모르는 단어','모르는 숙어','연음·발음','해석 속도','문법·구문','단순 실수']
-function reasonsFor(m,box){
+const reasonNames=['발음모름','뜻모름','해석속도','문장구조모름']
+// Keep the existing ZIP reason codes. Older word and idiom reasons share one category.
+const reasonCodes=[[2],[0,1],[3],[4]]
+function reasonsFor(m,box,afterSave,expanded=false){
   const h=state.stats[m.id]?.history?.[0]
   box.replaceChildren()
   if(!h||h.ok)return
-  box.innerHTML='<details><summary>오답 원인 선택</summary><div class="reasonGrid">'+reasonNames.map((x,i)=>'<label><input type="checkbox" '+(h.reasons?.includes(i)?'checked':'')+'> '+x+'</label>').join('')+'</div></details>'
-  box.onchange=()=>{
-    h.reasons=[...box.querySelectorAll('input')].flatMap((b,i)=>b.checked?[i]:[])
-    save()
+  box.innerHTML='<details '+(expanded?'open':'')+'><summary>오답 원인 선택</summary><div class="reasonGrid">'+reasonNames.map((x,i)=>'<label><input type="checkbox" '+(reasonCodes[i].some(code=>h.reasons?.includes(code))?'checked':'')+'> '+x+'</label>').join('')+'</div><button class="blue wideStudy" data-reason-save>저장</button></details>'
+  const button=box.querySelector('[data-reason-save]')
+  button.onclick=async()=>{
+    if(button.disabled)return
+    button.disabled=true
+    const before=h.reasons
+    h.reasons=[...box.querySelectorAll('input')].flatMap((b,i)=>b.checked?(reasonCodes[i].some(code=>before?.includes(code))?reasonCodes[i].filter(code=>before.includes(code)):[reasonCodes[i][0]]):[])
+    if(before?.includes(5))h.reasons.push(5)
+    try{
+      await save()
+      if(!box.isConnected)return
+      box.querySelector('details').open=false
+      afterSave?.()
+    } catch {h.reasons=before}
+    finally {button.disabled=false}
   }
 }
 function noteKey(n){return JSON.stringify([n.lid,n.start,n.end,n.indices])}
