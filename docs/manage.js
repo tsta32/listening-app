@@ -1031,6 +1031,7 @@ async function restore(file) {
           (v.dueAt == null || Number.isSafeInteger(v.dueAt)) &&
           (v.wrongExcluded==null||typeof v.wrongExcluded==='boolean') &&
           (v.reviewExcluded==null||typeof v.reviewExcluded==='boolean') &&
+          (v.highlightedWords==null||(Array.isArray(v.highlightedWords)&&v.highlightedWords.length<=10000&&v.highlightedWords.every((i,j)=>Number.isSafeInteger(i)&&i>=0&&(!j||i>v.highlightedWords[j-1])))) &&
           (v.lastWrong==null||(v.lastWrong.ok===false&&Number.isSafeInteger(v.lastWrong.time)&&(v.lastWrong.reasons==null||(Array.isArray(v.lastWrong.reasons)&&v.lastWrong.reasons.length<=6&&v.lastWrong.reasons.every(i=>Number.isInteger(i)&&i>=0&&i<6))))) &&
           (v.questions == null ||
             (Array.isArray(v.questions) &&
@@ -1109,7 +1110,7 @@ if ('serviceWorker' in navigator)
   navigator.serviceWorker
     .register('./sw.js')
     .then(() => navigator.serviceWorker.ready)
-    .then(() => ($('offline').textContent = '오프라인 준비 완료 · v1.6 (028)'))
+    .then(() => ($('offline').textContent = '오프라인 준비 완료 · v1.6 (029)'))
     .catch(
       () =>
         ($('offline').textContent =
