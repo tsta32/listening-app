@@ -243,13 +243,13 @@ const { chromium } = require('playwright'),
       ]),
     )
     await click('#add')
-    await wait('queue().length===11')
+    await wait("queue().length===11 && $('paste').value==='' ")
     const parts = [['How about','어때요'],['that?','그건']]
     await ev("applyChunks([{en:'How about that?',chunks:[['wrong','오류']]}])")
     assert(await ev('missingChunks().length === 1'))
     await p.fill('#paste',JSON.stringify({chunkUpdates:[{en:'How about that?',chunks:parts}]}))
     await click('#add')
-    await wait('missingChunks().length === 0')
+    await wait("missingChunks().length === 0 && $('paste').value==='' ")
     await p.addScriptTag({ url: 'speech.js' })
     assert(await ev('!!SpeechSDK.SpeechSynthesizer'))
     assert(
