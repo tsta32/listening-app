@@ -215,6 +215,7 @@ const { chromium } = require('playwright'),
     await wait(
       "document.querySelector('#result').textContent.includes('정확도 42')",
     )
+    assert(await ev("readCredential(voiceStorageKey,validVoiceToken)==='0'.repeat(64) && $('voiceCode').hidden"))
     await click('#askLoop')
     assert.equal(nAI, 0)
     await p.fill('#askText', '설명')
@@ -262,6 +263,7 @@ const { chromium } = require('playwright'),
     )
     await click('#one')
     await wait('countClips()===1&&!busy')
+    assert(await ev("readCredential(azureStorageKey,validAzureKey)==='not-a-real-key-000000' && $('key').value===''"))
     await ev('go(0); catalog()')
     await click('.samplePacks > summary')
     await click('.samplePacks .lesson:first-of-type summary')
@@ -284,7 +286,8 @@ const { chromium } = require('playwright'),
     assert(await ev("selectedLine.id==='demo0' && $('batch').hidden"))
     await click('#clearTarget')
     assert(await ev("selectedLine===null && conversionMode && !$('batch').hidden"))
-    await p.fill('#key','not-a-real-key-000000')
+    // Saved key is used without refilling the password field.
+    await ev("azure=async(x,k,voice)=>{if(k!=='not-a-real-key-000000')throw Error('saved key missing');return {voice,pcm:new Int16Array(48000).fill(1000)}}")
     await click('#one')
     await wait('countClips()===2&&!busy')
     assert(await ev("!conversionIds.has('demo0') && generationQueue().length===0"))
@@ -314,6 +317,8 @@ const { chromium } = require('playwright'),
     await p.reload()
     await wait('ready')
     assert(await ev('countClips()===3&&state.marks.length===4'))
+    assert(await ev("readCredential(voiceStorageKey,validVoiceToken)==='0'.repeat(64) && readCredential(azureStorageKey,validAzureKey)==='not-a-real-key-000000'"))
+    assert(await ev("voiceToken==='0'.repeat(64)"))
     await click('#play')
     await wait('audio.currentTime>.1')
     const d = await b.newPage()
@@ -325,6 +330,7 @@ const { chromium } = require('playwright'),
     await d.waitForFunction(
       () => countClips() === 3 && !!azureVoice(demos[0].lines[0]) && state.packs.at(-1).lines[1].ready && state.marks.length === 4 && state.marks[3].full === false && state.stars.includes("pack:sample0"),
     )
+    assert(await d.evaluate(() => !readCredential(voiceStorageKey,validVoiceToken) && !readCredential(azureStorageKey,validAzureKey)))
     assert(
       await d.evaluate(
         () =>
@@ -447,6 +453,32 @@ const { chromium } = require('playwright'),
     await p.reload()
     await wait('ready')
     assert.equal(await ev('pendingConversions().length'),0)
+    // The separate test context restored from ZIP has no credentials.
+    await d.evaluate(() => go(3))
+    await d.fill('#voiceManageToken','1'.repeat(64))
+    await d.click('#voiceReplaceToken')
+    assert(await d.evaluate(() => voiceToken==='1'.repeat(64) && !readCredential(voiceStorageKey,validVoiceToken)))
+    await d.click('#voiceForgetToken')
+    assert(await d.evaluate(() => !voiceToken && !readCredential(voiceStorageKey,validVoiceToken)))
+    await d.evaluate(() => {voiceToken='2'.repeat(64);saveCredential(voiceStorageKey,voiceToken,validVoiceToken);go(2)})
+    let voiceStatus=429
+    await d.route('https://memory-app-pronunciation-test.memory-app-voice-test.workers.dev/**',r=>r.fulfill({status:voiceStatus,json:{}}))
+    const simulateVoice=()=>d.evaluate(async()=>{ $('take').innerHTML='<p></p>'; await assess(new Blob(),new AbortController(),'2'.repeat(64),()=>{},'test') })
+    await simulateVoice()
+    assert(await d.evaluate(() => readCredential(voiceStorageKey,validVoiceToken)==='2'.repeat(64)))
+    voiceStatus=401
+    await simulateVoice()
+    assert(await d.evaluate(() => !readCredential(voiceStorageKey,validVoiceToken) && !voiceToken && !$('voiceCode').hidden))
+    await d.evaluate(() => go(3))
+    // Azure authentication refusal removes only the rejected saved key; no real request.
+    await d.evaluate(() => saveCredential(azureStorageKey,'mock-azure-key-00001',validAzureKey))
+    await d.addScriptTag({url:'speech.js'})
+    await d.route('https://eastus.api.cognitive.microsoft.com/sts/v1.0/issueToken',r=>r.fulfill({status:401,body:'Unauthorized'}))
+    await d.evaluate(async () => {try {await azure({en:'test',tone:'serious'},'mock-azure-key-00001','Ava')} catch(e){if(!e.message.includes('401'))throw e}})
+    assert(await d.evaluate(() => !readCredential(azureStorageKey,validAzureKey)))
+    await d.evaluate(() => {saveCredential(azureStorageKey,'mock-azure-key-00002',validAzureKey);updateAzureCredential()})
+    await d.click('#azureForgetKey')
+    assert(await d.evaluate(() => !readCredential(azureStorageKey,validAzureKey)))
     assert.deepEqual(errors, [])
     console.log(
       'PASS Playback, selection, overlap, reset, repeat, review, dictation, mocked synthesis, offline reload, ZIP restore',

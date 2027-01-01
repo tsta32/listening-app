@@ -87,7 +87,22 @@ opt.innerHTML =
 opt.style.cssText =
   'display:block;margin-top:14px;font-size:13px;line-height:1.6'
 $('batch').parentElement.after(opt)
+const azureStorageKey = 'loop.azure.speech-key.eastus.v1'
+const validAzureKey = key => /^[a-z0-9._-]{16,256}$/i.test(key)
+function updateAzureCredential() {
+  const saved = readCredential(azureStorageKey, validAzureKey)
+  $('azureKeyStatus').textContent = saved ? '이 기기에 저장됨' : '저장된 키 없음'
+  $('key').placeholder = saved ? '저장 키 사용 · 변경 시 새 키 입력' : 'East US Speech 키'
+  $('azureForgetKey').disabled = busy || !saved
+}
+click('azureForgetKey', () => {
+  if (busy || !forgetCredential(azureStorageKey)) return
+  $('key').value = ''
+  updateAzureCredential()
+  toast('이 기기의 Azure 키를 삭제했어요.')
+})
 function updateManage() {
+  updateAzureCredential()
   $('continueApprox').disabled = busy
   $('clearTarget').hidden = !selectedLine || busy
   $('includeLabel').hidden = $('batch').hidden = opt.hidden = !!selectedLine
@@ -322,12 +337,18 @@ async function azure(line, key, voice) {
       signal: AbortSignal.timeout(20000),
     },
   )
-  if (!response.ok)
+  if (!response.ok) {
+    if ([401,403].includes(response.status) &&
+        readCredential(azureStorageKey, validAzureKey) === key) {
+      forgetCredential(azureStorageKey)
+      updateAzureCredential()
+    }
     throw Error(
       'Azure 인증 HTTP ' +
         response.status +
         ' · East US 키와 리소스를 확인하세요.',
     )
+  }
   const sdk = window.SpeechSDK,
     cfg = sdk.SpeechConfig.fromAuthorizationToken(
       await response.text(),
@@ -461,9 +482,9 @@ function planVoices(packs, work, choice) {
 
 async function generate(batch) {
   if (busy) return
-  const key = $('key').value.trim(),
+  const key = $('key').value.trim() || readCredential(azureStorageKey, validAzureKey),
     voice = $('voice').value
-  if (!/^[a-z0-9._-]{16,256}$/i.test(key))
+  if (!validAzureKey(key))
     return statusMsg('East US 키를 입력하세요.')
   const allowApprox = batch && $('continueApprox').checked
   let estimated = 0
@@ -506,6 +527,7 @@ async function generate(batch) {
       statusMsg(i + 1 + ' / ' + work.length + ' 합성 중 · 화면을 켜 두세요.')
       if (azureVoice(x) || await io(x.ready ? 'azure-' + x.id : x.id)) throw Error('기존 저장본 발견 · 새로고침해 주세요.')
       const clip = await azure({ ...x, tone: x.tone || 'serious' }, key, plan.get(x))
+      saveCredential(azureStorageKey, key, validAzureKey)
       await storeClip(x, clip)
       if (conversionIds.delete(x.id)) saveConversionQueue()
       if (x === selectedLine) selectedLine = null

@@ -21,6 +21,27 @@ function toast(s) {
   $('toast').hidden = false
   notice = setTimeout(() => ($('toast').hidden = true), 3000)
 }
+// Credentials are device-local settings, never part of state or exported ZIP.
+function readCredential(name, valid) {
+  try {
+    const value = localStorage.getItem(name) || ''
+    return valid(value) ? value : ''
+  } catch { return '' }
+}
+function saveCredential(name, value, valid) {
+  if (!valid(value)) return false
+  try {
+    if (localStorage.getItem(name) !== value) localStorage.setItem(name, value)
+    return true
+  } catch {
+    toast('키를 기기에 저장하지 못했어요. 다음 실행에서 다시 입력해야 해요.')
+    return false
+  }
+}
+function forgetCredential(name) {
+  try { localStorage.removeItem(name); return true }
+  catch { toast('기기에서 키를 삭제하지 못했어요. 다시 시도하세요.'); return false }
+}
 function openStore() {
   return new Promise((ok, no) => {
     const r = indexedDB.open('loop-listening-local-v1', 1)
