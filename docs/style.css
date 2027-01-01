@@ -743,3 +743,10 @@ dialog {border-color:#345775}
 #reviewText {color:#94c6ff;font-weight:700;margin-top:19px;overflow-wrap:anywhere}
 #reviewLiteral {font-size:16px}
 .reviewActions {margin:14px 0}
+
+.conversionActions {display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
+.conversionActions button {font-size:12px;padding:8px}
+.conversionEntry {display:flex;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid #31475f}
+.conversionEntry span {flex:1;overflow-wrap:anywhere}
+#conversionItems {margin:10px 0}
+#conversionCount {cursor:pointer;padding:8px 0}
