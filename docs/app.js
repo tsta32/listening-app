@@ -1161,10 +1161,28 @@ function playReview() {
   })
 }
 function reviewList() {
-  $('list').innerHTML = reviewItems.map((m,i) =>
-    '<button class="savedEntry" data-review="' + i + '" aria-pressed="' + (m === currentMark) + '">' +
-    (i+1) + ' · ' + esc(excerpt(m)) + (wrongPracticeActive?' · 오답 '+(state.stats[m.id]?.wrong||0)+'회':'') + '</button>'
-  ).join('') || '<p>이 목록은 비어 있어요.</p>'
+  const list=$('list')
+  list.replaceChildren()
+  if(!reviewItems.length){list.innerHTML='<p>이 목록은 비어 있어요.</p>';return}
+  reviewItems.forEach((m,i)=>{
+    const b=document.createElement('button')
+    b.className='savedEntry'
+    b.dataset.review=i
+    b.setAttribute('aria-pressed',String(m===currentMark))
+    const stats=state.stats[m.id]
+    b.textContent=(i+1)+' · '+excerpt(m)+(wrongPracticeActive?' · 오답 '+stats.wrong+'회':'')
+    if(!wrongPracticeActive){list.append(b);return}
+    const item=document.createElement('div');item.className='wrongListEntry'
+    const causes=document.createElement('small')
+    causes.textContent=reasonNames.filter((x,j)=>reasonCodes[j].some(code=>mistakeReasons(lastMistake(stats)).includes(code))).join(' / ')
+    const editor=document.createElement('div');editor.className='wrongListReasons'
+    reasonsFor(m,editor,()=>review(true),false,true)
+    const action=document.createElement('button')
+    action.className='reviewExcludeBtn'
+    action.textContent=stats.reviewExcluded?'복습에 다시 포함':'복습에서 제외'
+    action.onclick=()=>toggleReviewExcluded(m,true)
+    item.append(b,causes,editor,action);list.append(item)
+  })
 }
 function togglePicker(open) {
   $('reviewPicker').hidden = !open
@@ -1179,6 +1197,9 @@ async function selectReview(m, autoplay = false) {
   $('reviewControls').hidden = $('reviewScript').hidden = !m
   $('checkList').textContent = (wrongPracticeActive?'오답 목록 · ':'저장 구간 · ') + (m ? reviewItems.indexOf(m)+1 : 0) + '/' + reviewItems.length
   $('reviewCategory').textContent = wrongPracticeActive?'오답 집중 연습':'저장 구간'
+  const exclusion=$('reviewExclude')
+  exclusion.hidden=!m||!wrongPracticeActive
+  exclusion.textContent=m&&state.stats[m.id]?.reviewExcluded?'복습에 다시 포함':'복습에서 제외'
   togglePicker(!m)
   if (!m) {
     $('reviewTitle').textContent = wrongPracticeActive?'해당하는 오답이 없어요.':'연습에서 A–B 구간을 저장하세요.'
@@ -1200,10 +1221,10 @@ async function selectReview(m, autoplay = false) {
   $('wrongContext').querySelector('details').open=false
   if(wrongPracticeActive){
     const stats=state.stats[m.id],h=lastMistake(stats)
-    const causes=reasonNames.filter((x,i)=>reasonCodes[i].some(code=>h?.reasons?.includes(code)))
+    const causes=reasonNames.filter((x,i)=>reasonCodes[i].some(code=>mistakeReasons(h).includes(code)))
     $('reviewInfo').textContent='누적 오답 '+stats.wrong+'회'+(h?' · '+attemptLabel(h).replace(' · 복습 등록',''):'')+(causes.length?' · '+causes.join(' / '):'')
     $('reviewScript').querySelector('[data-task=dismiss-wrong]').hidden=false
-    $('reviewScript').querySelector('[data-task=toggle-review]').textContent=stats.reviewExcluded?'복습에 다시 포함':'복습에서 제외'
+    reasonsFor(m,$('wrongReasons'),()=>review(),false,true)
     $('reviewScript').querySelector('[data-task=restore-wrong]').hidden=!stats.wrongExcluded
   }
   $('reviewScript').querySelector('[data-task=test]').hidden = wrongPracticeActive||m.start < 0
@@ -1231,13 +1252,15 @@ async function selectReview(m, autoplay = false) {
     if (version === reviewVersion) toast('복습 음원을 열 수 없어요. 목록에서 다시 선택하세요.')
   }
 }
-function review() {
-  reviewItems = wrongPracticeActive?wrongCards(wrongReason===-2).filter(m=>wrongReason<0||reasonCodes[wrongReason].some(code=>lastMistake(state.stats[m.id])?.reasons?.includes(code))):state.marks.filter(m => [
+function review(keepPicker=false) {
+  reviewItems = wrongPracticeActive?wrongCards(wrongReason===-2).filter(m=>wrongReason<0||reasonCodes[wrongReason].some(code=>mistakeReasons(lastMistake(state.stats[m.id])).includes(code))):state.marks.filter(m => [
     m.full == null, m.full === true, state.stars.includes(m.id), m.full === false
   ][reviewType])
   selectReview(reviewItems.includes(currentMark) ? currentMark : reviewItems[0])
+  if(keepPicker)togglePicker(true)
 }
 click('checkList', () => togglePicker($('reviewPicker').hidden))
+click('reviewExclude',()=>currentMark&&toggleReviewExcluded(currentMark))
 $('list').onclick = e => {
   const btn = e.target.closest('[data-review]')
   if (btn) selectReview(reviewItems[+btn.dataset.review],true)
@@ -1292,7 +1315,6 @@ $('reviewScript').onclick = async e => {
     if (!task) return
     const m = currentMark
     if(['dismiss-wrong','restore-wrong'].includes(task))return changeWrong(m,task)
-    if(task==='toggle-review')return toggleReviewExcluded(m)
     if(task==='terms')return editNote(m,null,true)
     if(task==='whole'){
       reviewAudio.pause()
@@ -1826,6 +1848,7 @@ function recordAnswer(m, ok, time, details = {}) {
     s.stage = Math.min(9, (s.stage || 0) + 1)
     s.dueAt = time + intervals[s.stage - 1] * 86400000
   }
+  if(!ok&&!details.reasons?.length)details={...details,reasons:[5]}
   s.history = [{ time, ok, ...details }, ...(s.history || [])].slice(0, 20)
   if(!ok)s.lastWrong={...s.history[0]}
   return save()
