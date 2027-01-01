@@ -1041,6 +1041,8 @@ async function restore(file) {
               v.history.every(
                 (h) =>
                   (h.reasons==null||(Array.isArray(h.reasons)&&h.reasons.length<=6&&h.reasons.every(i=>Number.isInteger(i)&&i>=0&&i<6))) &&
+                  (h.heard==null||typeof h.heard==='boolean') &&
+                  (h.understanding==null||['instant','slow','missed'].includes(h.understanding)) &&
                   Number.isSafeInteger(h.time) && typeof h.ok === 'boolean',
               ))),
       )

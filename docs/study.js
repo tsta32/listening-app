@@ -148,12 +148,32 @@ function reviewCards(){
   for(const m of state.marks)if(m.full===false&&!cards.has(chunkKey(m)))cards.set(chunkKey(m),m)
   return [...cards.values()].filter(m=>graded(m)||state.marks.includes(m))
 }
+function attemptLabel(h){
+  if(h?.understanding==='slow')return '받아쓰기 정답 · 해석속도 부족 · 복습 등록'
+  if(h?.understanding==='missed')return '받아쓰기 정답 · 이해 실패 · 복습 등록'
+  return h?.ok?'정답 기록 완료':'받아쓰기 오답 · 복습 등록'
+}
+function wrongCards(){
+  return reviewCards().filter(m=>state.stats[m.id]?.history?.[0]?.ok===false)
+    .sort((a,b)=>state.stats[b.id].history[0].time-state.stats[a.id].history[0].time)
+}
+let wrongPracticeActive=false, wrongReason=-1
 function reviewHome(tab=0){
   stopReview();stopSample()
   const host=$('reviewHome')
-  $('manualReview').hidden=tab!==2
-  host.innerHTML='<div class="studyTabs">'+['오늘의 복습','표현장','체크 목록'].map((t,i)=>'<button class="'+(i===tab?'on':'')+'">'+t+'</button>').join('')+'</div><div id="reviewBody"></div>'
+  wrongPracticeActive=tab===3
+  $('manualReview').hidden=tab!==2&&tab!==3
+  $('reviewStandardFilters').hidden=wrongPracticeActive
+  $('reviewWrongFilter').hidden=!wrongPracticeActive
+  host.innerHTML='<div class="studyTabs">'+['오늘의 복습','표현장','체크 목록','오답 연습'].map((t,i)=>'<button class="'+(i===tab?'on':'')+'">'+t+'</button>').join('')+'</div><div id="reviewBody"></div>'
   ;[...host.firstChild.children].forEach((b,i)=>b.onclick=()=>reviewHome(i))
+  if(tab===3){
+    reviewHidden=false;reviewTranslation=true
+    $('reviewWrongFilter').innerHTML=['전체 오답',...reasonNames].map((x,i)=>'<option value="'+(i-1)+'">'+x+'</option>').join('')
+    $('reviewWrongFilter').value=wrongReason
+    $('reviewWrongFilter').onchange=e=>{wrongReason=Number(e.target.value);review()}
+    review();return
+  }
   if(tab===2){review();return}
   if(tab===1)return notebook()
   const all=reviewCards(), now=Date.now(), time=m=>state.stats[m.id]?.dueAt||0
@@ -228,7 +248,7 @@ function noteMark(n){
 const cleanTerm=w=>w.replace(/^[“"‘(]+|[.,!?:;”"’)]+$/g,'')
 const phraseOf=(m,indices)=>{const words=tokens({en:excerpt(m)});return indices.map(i=>cleanTerm(words[i])).join(' ')}
 async function playNote(m,b){
-  try{await prepareChunk(m);await listen(m,b)}catch{toast('구절 음원을 열지 못했어요.')}
+  try{if(page===1)reviewAudio.pause();await prepareChunk(m);await listen(m,b)}catch{toast('구절 음원을 열지 못했어요.')}
 }
 function notebook(){
   const body=$('reviewBody')
@@ -287,7 +307,7 @@ function editNote(m,original,allowContext=false){
     state.notes=[...old.filter(x=>noteKey(x)!==noteKey(n)),n]
     try{await save()}catch{state.notes=old;return}
     existing=n
-    if(page===1)notebook()
+    if(page===1&&$('noteList'))notebook()
     return n
   }
   click('termSave',async()=>{if(await persist()){closeSheet();toast('표현장에 저장했어요.')}})

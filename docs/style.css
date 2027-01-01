@@ -839,3 +839,11 @@ dialog {border-color:#345775}
 #paper .reasonGrid label,.reasonGrid label {display:flex;gap:8px;align-items:center;min-height:60px;padding:12px 10px;font-size:17px;font-weight:700;cursor:pointer}
 .reasonGrid input {width:22px;height:22px;flex:none;margin:0}
 [data-reason-save] {min-height:52px;width:100%;font-size:17px;font-weight:800}
+.understandingPanel {display:grid;gap:7px;padding:12px;background:#17354a;border-radius:12px;margin:12px 0}
+.understandingPanel[hidden] {display:none}
+.understandingPanel button {min-height:48px;font-size:16px;font-weight:750}
+.understandingPanel button[data-understand=slow] {background:#ffd27a;color:#392a12}
+.understandingPanel:not([hidden]) ~ .correction,.understandingPanel:not([hidden]) ~ .chunkQuizActions,.understandingPanel:not([hidden]) ~ details {display:none}
+#reviewHome .studyTabs {display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+#wrongContext {margin:12px 0}
+#wrongContext summary {font-weight:700;padding:10px 0}

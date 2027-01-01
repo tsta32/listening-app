@@ -1203,6 +1203,7 @@ function reviewSpeed() {
 }
 function playReview() {
   if (!reviewAudio.src) return
+  stopSample()
   const version = reviewVersion
   reviewSpeed()
   reviewAudio.play().catch(e => {
@@ -1222,22 +1223,38 @@ function togglePicker(open) {
 }
 async function selectReview(m, autoplay = false) {
   stopReview()
+  stopSample()
   currentMark = m
   const version = reviewVersion
   $('reviewControls').hidden = $('reviewScript').hidden = !m
-  $('checkList').textContent = '체크 목록 · ' + (m ? reviewItems.indexOf(m)+1 : 0) + '/' + reviewItems.length
-  $('reviewCategory').textContent = $(reviewFilters[reviewType]).textContent
+  $('checkList').textContent = (wrongPracticeActive?'오답 목록 · ':'체크 목록 · ') + (m ? reviewItems.indexOf(m)+1 : 0) + '/' + reviewItems.length
+  $('reviewCategory').textContent = wrongPracticeActive?'오답 집중 연습':$(reviewFilters[reviewType]).textContent
   togglePicker(!m)
   if (!m) {
-    $('reviewTitle').textContent = '연습에서 직독직해 줄 왼쪽을 체크하세요.'
+    $('reviewTitle').textContent = wrongPracticeActive?'해당하는 오답이 없어요.':'연습에서 직독직해 줄 왼쪽을 체크하세요.'
     return
+  }
+  if(wrongPracticeActive&&(!Number.isFinite(m.a)||!Number.isFinite(m.b))){
+    $('reviewPlay').disabled=$('reviewSeek').disabled=true
+    try{await prepareChunk(m)}catch{if(version===reviewVersion)toast('복습 음원을 열 수 없어요.');return}
+    if(version!==reviewVersion)return
   }
   const length = m.b-m.a
   $('reviewTitle').textContent = library().find(p => p.id === m.pid)?.title || '복습'
   $('reviewText').textContent = excerpt(m)
   $('reviewLiteral').textContent = reviewMeaning(m)
   $('reviewInfo').textContent = dueLabel(state.stats[m.id]) + ' · 오답 ' + (state.stats[m.id]?.wrong || 0) + '회'
-  $('reviewScript').querySelector('[data-task=test]').hidden = m.start < 0
+  $('wrongContext').hidden=!wrongPracticeActive
+  $('wrongFullText').textContent=wrongPracticeActive?source(m).en:''
+  $('wrongFullKo').textContent=wrongPracticeActive?source(m).ko:''
+  $('wrongContext').querySelector('details').open=false
+  if(wrongPracticeActive){
+    const h=state.stats[m.id]?.history?.[0]
+    const causes=reasonNames.filter((x,i)=>reasonCodes[i].some(code=>h?.reasons?.includes(code)))
+    $('reviewInfo').textContent=attemptLabel(h)+(causes.length?' · '+causes.join(' / '):'')
+  }
+  $('reviewScript').querySelector('[data-task=test]').hidden = wrongPracticeActive||m.start < 0
+  $('reviewScript').querySelector('[data-task=remove]').hidden=wrongPracticeActive
   $('reviewScript').querySelector('[data-task=remove]').textContent = m.full == null ? '구간 삭제' : '체크 해제'
   $('reviewStar').textContent = state.stars.includes(m.id) ? '★' : '☆'
   $('reviewSeek').max = length
@@ -1263,7 +1280,7 @@ async function selectReview(m, autoplay = false) {
   }
 }
 function review() {
-  reviewItems = state.marks.filter(m => [
+  reviewItems = wrongPracticeActive?wrongCards().filter(m=>wrongReason<0||reasonCodes[wrongReason].some(code=>state.stats[m.id]?.history?.[0]?.reasons?.includes(code))):state.marks.filter(m => [
     m.full == null, m.full === true, state.stars.includes(m.id), m.full === false
   ][reviewType])
   reviewFilters.forEach((id,i) => on(id, i === reviewType))
@@ -1290,7 +1307,7 @@ click('reviewFold', () => {reviewHidden = !reviewHidden; reviewDisplay()})
 click('reviewKo', () => {reviewTranslation = !reviewTranslation; reviewDisplay()})
 click('reviewStar', () => {
   star(currentMark)
-  if (reviewType === 2) return review()
+  if (!wrongPracticeActive && reviewType === 2) return review()
   $('reviewStar').textContent = state.stars.includes(currentMark.id) ? '★' : '☆'
   if (!$('reviewPicker').hidden) reviewList()
 })
@@ -1331,6 +1348,13 @@ $('reviewScript').onclick = async e => {
     const task = e.target.dataset.task
     if (!task) return
     const m = currentMark
+    if(task==='terms')return editNote(m,null,true)
+    if(task==='whole'){
+      reviewAudio.pause()
+      await listen(m,e.target,true)
+      sample.playbackRate=reviewAudio.playbackRate
+      return
+    }
     if (task === 'test') {
       phraseMode = false
       checkedQuiz = m.full === false
@@ -1843,7 +1867,7 @@ function dueLabel(s) {
         }))
   )
 }
-function recordAnswer(m, ok, time) {
+function recordAnswer(m, ok, time, details = {}) {
   const s = (state.stats[m.id] ??= { wrong: 0, total: 0 })
   if(!s.total)s.firstOK=ok
   s.total++
@@ -1855,7 +1879,7 @@ function recordAnswer(m, ok, time) {
     s.stage = Math.min(9, (s.stage || 0) + 1)
     s.dueAt = time + intervals[s.stage - 1] * 86400000
   }
-  s.history = [{ time, ok }, ...(s.history || [])].slice(0, 20)
+  s.history = [{ time, ok, ...details }, ...(s.history || [])].slice(0, 20)
   return save()
 }
 // Stable line IDs also cover previously saved packs without a blank field.
@@ -2107,8 +2131,9 @@ function chunkAttempt(m) {
   const baseline = state.stats[initialId] ? structuredClone(state.stats[initialId]) : null
   const existing = state.marks.includes(m)
   let added = false, savedVerdict
-  return async ok => {
-    if (savedVerdict === ok) return
+  return async (ok, details = {}) => {
+    const verdictKey=JSON.stringify([ok,details.heard,details.understanding])
+    if (savedVerdict === verdictKey) return
     savedVerdict = undefined
     if (!ok && !existing && !added) {
       m.id = uid()
@@ -2129,8 +2154,8 @@ function chunkAttempt(m) {
     if (baseline || questions)
       state.stats[m.id] = { ...(baseline || {wrong:0,total:0}), ...(questions ? {questions} : {}) }
     else delete state.stats[m.id]
-    await recordAnswer(m,ok,time)
-    savedVerdict = ok
+    await recordAnswer(m,ok,time,details)
+    savedVerdict = verdictKey
   }
 }
 function renderChunkQuiz(group, count, due, fav) {
@@ -2178,7 +2203,7 @@ function renderChunkQuiz(group, count, due, fav) {
   function showMeaning() {
     on('chunkQuizKo',chunkQuizTranslation)
     $('chunkQuizKo').setAttribute('aria-pressed',String(chunkQuizTranslation))
-    for (const row of rows) button(row,'.chunkQuizMeaning').hidden = !chunkQuizTranslation
+    for (const row of rows) button(row,'.chunkQuizMeaning').hidden = !chunkQuizTranslation || !!row.awaitUnderstanding
   }
   function progress() {
     const done = rows.filter(r=>r.graded).length
@@ -2201,15 +2226,29 @@ function renderChunkQuiz(group, count, due, fav) {
     return rows.slice(row.i+1).find(r=>r.ready&&!r.graded&&!r.attempt) ||
       rows.find(r=>r.ready&&!r.graded&&!r.attempt)
   }
-  async function verdict(row,ok) {
+  function requestUnderstanding(row){
+    if(row.busy)return
+    row.awaitUnderstanding=true
+    const panel=button(row,'[data-understanding]')
+    panel.hidden=false
+    button(row,'[data-reasons]').hidden=true
+    status(row,'받아쓰기 정답 · 이해도 선택')
+    showMeaning()
+    panel.scrollIntoView({block:'nearest'})
+  }
+  async function verdict(row,ok,details={heard:false}) {
     if (row.busy || !row.attempt) return
     const first=!row.graded
     row.busy = true
     const result = button(row,'[data-row-result]')
     for (const b of result.querySelectorAll('button')) b.disabled = true
     try {
-      await row.attempt(ok)
+      await row.attempt(ok,details)
       if (!live()) return
+      row.awaitUnderstanding=false
+      button(row,'[data-understanding]').hidden=true
+      button(row,'[data-reasons]').hidden=false
+      showMeaning()
       row.graded = true
       if(session&&!singleReview){
         session.done ||= {}
@@ -2217,9 +2256,10 @@ function renderChunkQuiz(group, count, due, fav) {
         saveSession()
       }
       row.box.dataset.verdict = ok?'correct':'wrong'
-      status(row,ok?'정답 기록 완료':'오답 · 복습 체크 목록에 등록됨')
-      result.querySelector('[data-row-manual="true"]').hidden = ok
-      result.querySelector('[data-row-manual="false"]').hidden = !ok
+      status(row,attemptLabel(state.stats[row.m.id]?.history?.[0]))
+      result.querySelector('[data-row-manual="true"]').hidden = details.heard===true
+      result.querySelector('[data-row-manual="false"]').hidden = details.heard!==true
+      result.querySelector('[data-understand-again]').hidden=details.heard!==true
       reasonsFor(row.m,result.querySelector('[data-reasons]'),()=>advanceAfterReasons(row),!ok)
       progress()
       if(first&&active===row){
@@ -2273,18 +2313,25 @@ function renderChunkQuiz(group, count, due, fav) {
     result.hidden = false
     result.innerHTML = `
       ${!pass && !manualRecording ? '<p class="chunkYourAnswer">내 답변 · '+esc(hasAnswer?answer:'미입력')+'</p>':''}
+      <div data-understanding hidden class="understandingPanel"><b>듣는 순간 의미까지 이해했나요?</b><small>방금 들었을 때를 기준으로 선택하세요.</small>
+      <button class="good" data-understand="instant">바로 이해했음</button><button data-understand="slow">뒤늦게 이해했음</button><button class="bad" data-understand="missed">이해하지 못했음</button></div>
       <div class="correction"><button class="good" data-row-manual="true">정답으로 정정</button>
-      <button class="bad" data-row-manual="false">오답으로 정정</button></div>
+      <button class="bad" data-row-manual="false">받아쓰기 오답으로 정정</button><button data-understand-again hidden>이해도 다시 선택</button></div>
+      <div class="chunkQuizActions"><button data-terms>단어·구문 정리</button><button data-row-ask>AI 질문</button></div>
       <div data-reasons></div>
-      <div class="chunkQuizActions"><button data-terms>단어 선택</button><button data-row-ask>AI 질문</button></div>
-      ${singleReview?'<details><summary>전체 문맥</summary><p>'+esc(line.en)+'</p></details>':''}
+      ${singleUnit?'<details><summary>전체 문맥</summary><p>'+esc(line.en)+'</p></details>':''}
       ${scores.replace(/<button id="retrySpeech">[^<]*<\/button>/,'')}`
-    button(row,'[data-row-manual="true"]').onclick = () => verdict(row,true)
+    button(row,'[data-row-manual="true"]').onclick = () => requestUnderstanding(row)
+    button(row,'[data-understand-again]').onclick=()=>requestUnderstanding(row)
+    for(const b of result.querySelectorAll('[data-understand]'))b.onclick=()=>{
+      const understanding=b.dataset.understand
+      verdict(row,understanding==='instant',{heard:true,understanding,...(understanding==='slow'?{reasons:[3]}:{})})
+    }
     button(row,'[data-row-manual="false"]').onclick = () => verdict(row,false)
     const context=()=>singleUnit||rows.every(r=>r.graded)
     button(row,'[data-terms]').onclick=()=>editNote(row.m,null,context())
     button(row,'[data-row-ask]').onclick = () => askLoop(row.m,context())
-    if (!manualRecording) verdict(row,pass)
+    if (!manualRecording) {if(pass)requestUnderstanding(row);else verdict(row,false)}
     else {
       button(row,'[data-terms]').disabled=true
       button(row,'[data-row-ask]').disabled=true
@@ -2373,11 +2420,11 @@ function renderChunkQuiz(group, count, due, fav) {
         row.graded=true
         row.box.dataset.verdict=h.ok?'correct':'wrong'
         button(row,'.chunkQuizWords').textContent=row.expected
-        status(row,h.ok?'정답 기록 완료':'오답 · 복습 등록됨')
+        status(row,attemptLabel(h))
         button(row,'.chunkQuizActions').hidden=submitButton.hidden=true
         const result=button(row,'[data-row-result]')
         result.hidden=false
-        result.innerHTML='<button data-terms>단어 선택</button><div data-reasons></div>'
+        result.innerHTML='<button data-terms>단어·구문 정리</button><div data-reasons></div>'
         button(row,'[data-terms]').onclick=()=>editNote(m)
         reasonsFor(m,button(row,'[data-reasons]'),()=>advanceAfterReasons(row),!h.ok)
         progress()
