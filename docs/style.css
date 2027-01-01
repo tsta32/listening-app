@@ -861,3 +861,10 @@ dialog {border-color:#345775}
 .wrongListEntry{padding:10px;margin:8px 0;border:1px solid #31516a;border-radius:12px}
 .wrongListEntry small{display:block;margin:6px 0;color:#b6c9db}
 .wrongListReasons summary{padding:8px 0;cursor:pointer}
+
+#reviewControls .controls{gap:4px}
+#reviewControls .controls button{min-width:36px;flex:0 1 42px;padding:4px}
+#reviewControls .controls #reviewPlay{flex:0 0 62px}
+#reviewFirst svg,#reviewLast svg{fill:currentColor;stroke-width:1px}
+#question .chunkQuizTop{flex-wrap:wrap}
+#question #studyRamp{font-size:14px}
