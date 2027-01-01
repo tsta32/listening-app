@@ -166,7 +166,6 @@ async function loadPack(id, position = 0, originalId = null) {
   const obj = await materialize(p, originalId)
   if (n !== loadId) return
   pack = p
-  showPackStar()
   rows = obj.rows
   duration = obj.pcm.length / hz
   peaks = makePeaks(obj.pcm)
@@ -229,28 +228,6 @@ function describePack(p) {
         : '음원 없음'
   return { kind, domain, topic, status }
 }
-const packKey = p => 'pack:' + p.id
-function showPackStar() {
-  const saved = state.stars.includes(packKey(pack))
-  $('packStar').textContent = saved ? '★ 즐겨찾기 해제' : '☆ 문제 즐겨찾기'
-  $('packStar').setAttribute('aria-pressed', String(saved))
-  $('savedPacks').textContent = '즐겨찾기 목록 · ' + library().filter(p => state.stars.includes(packKey(p))).length
-}
-click('packStar', () => {
-  if (!ready) return
-  star({id: packKey(pack)})
-  showPackStar()
-})
-click('savedPacks', () => {
-  const saved = library().filter(p => state.stars.includes(packKey(p)))
-  sheet('즐겨찾기 목록', saved.map((p,i) =>
-    '<button class="savedEntry" data-saved="' + i + '">★ ' + esc(p.title) + '</button>'
-  ).join('') || '<p>연습에서 문제 제목 아래의 별표를 누르세요.</p>')
-  $('sheet').querySelectorAll('[data-saved]').forEach(b => b.onclick = () => {
-    closeSheet()
-    loadPack(saved[+b.dataset.saved].id)
-  })
-})
 let catalogFilter = { kind: '', domain: '', topic: '', status: '' }
 function catalog() {
   const items = [...state.packs, ...demos].map((p) => ({
@@ -759,8 +736,6 @@ function chunkMarkup(row, i, buttons) {
     const lo = start
     start += tokens({en}).length
     return '<span class="chunk" data-row="' + i + '" data-lo="' + lo + '" data-hi="' + (start-1) + '">' +
-      '<input type="checkbox" data-part="' + i + '" aria-label="' + (i+1) + '번 문장 ' + esc(en).replaceAll('"','&quot;') + ' 복습" ' +
-      (checkedPart(row,lo,start-1) ? 'checked' : chunkBounds(row,lo,start-1) ? '' : 'disabled') + '>' +
       buttons.slice(lo,start).join(' ') + (literal ? '<small>' + esc(ko) + '</small>' : '') + '</span>'
   }).join('')
 }
@@ -827,13 +802,7 @@ function renderLines() {
             '초</small>'
           : ''
       return (
-        '<div class="line">' + (chunkMode && chunksFor(r) ? '' : '<input type="checkbox" aria-label="' +
-        (i + 1) +
-        '번 문장 체크" data-check="' +
-        i +
-        '" ' +
-        (marks.some((m) => m.full) ? 'checked' : '') +
-        '>') + '<div class="sentence" id="line' +
+        '<div class="line"><div class="sentence" id="line' +
         i +
         '">' +
         (r.speaker
@@ -878,37 +847,6 @@ function mark(z) {
   if (z.full === false) adoptChunkProgress(entry)
   state.marks.push(entry)
   save().then(() => toast(z.full ? '문장 체크 완료' : z.full === false ? '복습할 줄 체크 완료' : '약점 구간 저장 완료'))
-}
-$('lines').onchange = (e) => {
-  const input = e.target
-  if (input.hasAttribute('data-part')) {
-    const row = rows[+input.dataset.part]
-    const {lo,hi} = input.closest('.chunk').dataset
-    const existing = checkedPart(row,+lo,+hi)
-    if (input.checked && !existing) {
-      const bounds = chunkBounds(row,+lo,+hi)
-      if (!bounds) return renderLines()
-      mark({pid:pack.id, lid:row.id, full:false, start:+lo, end:+hi,
-        a:bounds.a-row.s, b:bounds.b-row.s})
-    } else if (!input.checked && existing) removeMark(existing)
-    renderLines()
-    return
-  }
-  let r = rows[+e.target.dataset.check]
-  if (e.target.checked)
-    mark({
-      pid: pack.id,
-      lid: r.id,
-      full: true,
-      a: 0,
-      b: r.e - r.s,
-      start: 0,
-      end: r.words.length - 1,
-    })
-  else {
-    const old = state.marks.find(m => m.lid === r.id && m.full)
-    if (old) removeMark(old)
-  }
 }
 $('lines').onclick = (e) => {
   if (e.target.matches('input')) return
@@ -1144,7 +1082,6 @@ function removeMark(m) {
 }
 // Existing marks distinguish full sentences (true), checked parts (false)
 // and manually saved A–B intervals (no full property).
-const reviewFilters = ['short','long','stars','checked']
 const reviewAudio = new Audio()
 const reviewCanvas = $('reviewWave').querySelector('canvas')
 let reviewItems = [], currentMark, reviewPeaks = [], reviewVersion = 0
@@ -1213,7 +1150,7 @@ function playReview() {
 function reviewList() {
   $('list').innerHTML = reviewItems.map((m,i) =>
     '<button class="savedEntry" data-review="' + i + '" aria-pressed="' + (m === currentMark) + '">' +
-    (state.stars.includes(m.id) ? '★ ' : '') + (i+1) + ' · ' + esc(excerpt(m)) + '</button>'
+    (i+1) + ' · ' + esc(excerpt(m)) + (wrongPracticeActive?' · 오답 '+(state.stats[m.id]?.wrong||0)+'회':'') + '</button>'
   ).join('') || '<p>이 목록은 비어 있어요.</p>'
 }
 function togglePicker(open) {
@@ -1227,11 +1164,11 @@ async function selectReview(m, autoplay = false) {
   currentMark = m
   const version = reviewVersion
   $('reviewControls').hidden = $('reviewScript').hidden = !m
-  $('checkList').textContent = (wrongPracticeActive?'오답 목록 · ':'체크 목록 · ') + (m ? reviewItems.indexOf(m)+1 : 0) + '/' + reviewItems.length
-  $('reviewCategory').textContent = wrongPracticeActive?'오답 집중 연습':$(reviewFilters[reviewType]).textContent
+  $('checkList').textContent = (wrongPracticeActive?'오답 목록 · ':'저장 구간 · ') + (m ? reviewItems.indexOf(m)+1 : 0) + '/' + reviewItems.length
+  $('reviewCategory').textContent = wrongPracticeActive?'오답 집중 연습':'저장 구간'
   togglePicker(!m)
   if (!m) {
-    $('reviewTitle').textContent = wrongPracticeActive?'해당하는 오답이 없어요.':'연습에서 직독직해 줄 왼쪽을 체크하세요.'
+    $('reviewTitle').textContent = wrongPracticeActive?'해당하는 오답이 없어요.':'연습에서 A–B 구간을 저장하세요.'
     return
   }
   if(wrongPracticeActive&&(!Number.isFinite(m.a)||!Number.isFinite(m.b))){
@@ -1249,14 +1186,15 @@ async function selectReview(m, autoplay = false) {
   $('wrongFullKo').textContent=wrongPracticeActive?source(m).ko:''
   $('wrongContext').querySelector('details').open=false
   if(wrongPracticeActive){
-    const h=state.stats[m.id]?.history?.[0]
+    const stats=state.stats[m.id],h=lastMistake(stats)
     const causes=reasonNames.filter((x,i)=>reasonCodes[i].some(code=>h?.reasons?.includes(code)))
-    $('reviewInfo').textContent=attemptLabel(h)+(causes.length?' · '+causes.join(' / '):'')
+    $('reviewInfo').textContent='누적 오답 '+stats.wrong+'회'+(h?' · '+attemptLabel(h).replace(' · 복습 등록',''):'')+(causes.length?' · '+causes.join(' / '):'')
+    $('reviewScript').querySelector('[data-task=dismiss-wrong]').hidden=!!stats.wrongExcluded
+    $('reviewScript').querySelector('[data-task=restore-wrong]').hidden=!stats.wrongExcluded
   }
   $('reviewScript').querySelector('[data-task=test]').hidden = wrongPracticeActive||m.start < 0
   $('reviewScript').querySelector('[data-task=remove]').hidden=wrongPracticeActive
-  $('reviewScript').querySelector('[data-task=remove]').textContent = m.full == null ? '구간 삭제' : '체크 해제'
-  $('reviewStar').textContent = state.stars.includes(m.id) ? '★' : '☆'
+  $('reviewScript').querySelector('[data-task=remove]').textContent = '구간 삭제'
   $('reviewSeek').max = length
   $('reviewLen').textContent = length.toFixed(2) + '초'
   $('reviewPlay').disabled = $('reviewSeek').disabled = true
@@ -1276,17 +1214,15 @@ async function selectReview(m, autoplay = false) {
     paintReview()
     if (autoplay) playReview()
   } catch {
-    if (version === reviewVersion) toast('복습 음원을 열 수 없어요. 체크 목록에서 다시 선택하세요.')
+    if (version === reviewVersion) toast('복습 음원을 열 수 없어요. 목록에서 다시 선택하세요.')
   }
 }
 function review() {
-  reviewItems = wrongPracticeActive?wrongCards().filter(m=>wrongReason<0||reasonCodes[wrongReason].some(code=>state.stats[m.id]?.history?.[0]?.reasons?.includes(code))):state.marks.filter(m => [
+  reviewItems = wrongPracticeActive?wrongCards(wrongReason===-2).filter(m=>wrongReason<0||reasonCodes[wrongReason].some(code=>lastMistake(state.stats[m.id])?.reasons?.includes(code))):state.marks.filter(m => [
     m.full == null, m.full === true, state.stars.includes(m.id), m.full === false
   ][reviewType])
-  reviewFilters.forEach((id,i) => on(id, i === reviewType))
   selectReview(reviewItems.includes(currentMark) ? currentMark : reviewItems[0])
 }
-reviewFilters.forEach((id,i) => click(id, () => {reviewType = i; review()}))
 click('checkList', () => togglePicker($('reviewPicker').hidden))
 $('list').onclick = e => {
   const btn = e.target.closest('[data-review]')
@@ -1305,12 +1241,6 @@ click('reviewRamp', () => {
 })
 click('reviewFold', () => {reviewHidden = !reviewHidden; reviewDisplay()})
 click('reviewKo', () => {reviewTranslation = !reviewTranslation; reviewDisplay()})
-click('reviewStar', () => {
-  star(currentMark)
-  if (!wrongPracticeActive && reviewType === 2) return review()
-  $('reviewStar').textContent = state.stars.includes(currentMark.id) ? '★' : '☆'
-  if (!$('reviewPicker').hidden) reviewList()
-})
 for (const [id,d] of [['reviewPrev',-1],['reviewNext',1]]) {
   $(id).innerHTML = icon(d < 0 ? 'prev' : 'next')
   click(id, () => {
@@ -1348,6 +1278,7 @@ $('reviewScript').onclick = async e => {
     const task = e.target.dataset.task
     if (!task) return
     const m = currentMark
+    if(['dismiss-wrong','restore-wrong','reset-wrong'].includes(task))return changeWrong(m,task)
     if(task==='terms')return editNote(m,null,true)
     if(task==='whole'){
       reviewAudio.pause()
@@ -1869,10 +1800,12 @@ function dueLabel(s) {
 }
 function recordAnswer(m, ok, time, details = {}) {
   const s = (state.stats[m.id] ??= { wrong: 0, total: 0 })
+  if(!s.lastWrong)s.lastWrong=s.history?.find(h=>!h.ok)
   if(!s.total)s.firstOK=ok
   s.total++
   if (!ok) {
     s.wrong++
+    s.wrongExcluded=false
     s.stage = 0
     s.dueAt = time + 900000
   } else if (!s.dueAt || s.dueAt <= time) {
@@ -1880,6 +1813,7 @@ function recordAnswer(m, ok, time, details = {}) {
     s.dueAt = time + intervals[s.stage - 1] * 86400000
   }
   s.history = [{ time, ok, ...details }, ...(s.history || [])].slice(0, 20)
+  if(!ok)s.lastWrong={...s.history[0]}
   return save()
 }
 // Stable line IDs also cover previously saved packs without a blank field.
@@ -2187,7 +2121,6 @@ function renderChunkQuiz(group, count, due, fav) {
       <div class="chunkQuizActions">
         <button data-row-listen aria-label="${i+1}번째 줄 듣기" disabled>▶ 줄 듣기</button>
         <button data-row-mic aria-label="${i+1}번째 줄 말하기" disabled>말하기</button>
-        <button data-row-star aria-label="${i+1}번째 줄 즐겨찾기" aria-pressed="${fav(m)}">${fav(m)?'★':'☆'}</button>
       </div>
       <div class="english chunkQuizWords">${clozePrompt({en:expected},[{start:0,end:words.length-1}])}</div>
       <p class="chunkQuizMeaning" hidden>${esc(reviewMeaning(m))}</p>
@@ -2383,7 +2316,6 @@ function renderChunkQuiz(group, count, due, fav) {
     if(singleUnit)listenButton.hidden=true
     const micButton=button(row,'[data-row-mic]')
     const submitButton=button(row,'[data-row-submit]')
-    const starButton=button(row,'[data-row-star]')
     row.fields.forEach(f => {
       f.disabled=true
       f.addEventListener('focus',()=>setActive(row))
@@ -2399,11 +2331,6 @@ function renderChunkQuiz(group, count, due, fav) {
       setActive(row)
       $('chunkVoice').open=!voiceEnabled||!voiceToken
       startMic()
-    }
-    starButton.onclick = () => {
-      star(m)
-      starButton.textContent=fav(m)?'★':'☆'
-      starButton.setAttribute('aria-pressed',String(fav(m)))
     }
     submitButton.onclick=()=>submit(row)
     prepareChunk(m).then(()=>{
@@ -2479,11 +2406,11 @@ function quiz() {
         '</p>'
       : '') +
     '<div class="filters">' +
-    ['전체 ' + all.length, '지금 복습 ' + all.filter(dueItem).length, '★ 즐겨찾기']
+    ['전체 ' + all.length, '지금 복습 ' + all.filter(dueItem).length]
       .map(
         (label, i) =>
           '<button data-mode="' +
-          ['all', 'due', 'stars'][i] +
+          ['all', 'due'][i] +
           '">' +
           label +
           '</button>',
@@ -2519,7 +2446,7 @@ function quiz() {
           : '단어를 지정한 구간이 없어요.'
         : filterMode === 'due'
           ? '지금 복습할 항목을 모두 마쳤어요.'
-          : '즐겨찾기가 없어요.') +
+          : '출제할 항목이 없어요.') +
       '</p>'
     return
   }
@@ -2547,7 +2474,7 @@ function quiz() {
             '─'.repeat(body.length) + '</span>' + esc(word.slice(body.length))
         }).join(' ')
   $('paper').innerHTML = `
- <div class="row"><button class="blue" id="listen">▶ 문장 듣기</button><span>${q + 1} / ${pool.length}</span><button id="qStar" aria-label="즐겨찾기">${fav(m) ? '★' : '☆'}</button></div>
+ <div class="row"><button class="blue" id="listen">▶ 문장 듣기</button><span>${q + 1} / ${pool.length}</span></div>
  <details class="info"><summary>오답 ${s?.wrong || 0}회 · ${dueLabel(s)}</summary>총 ${s?.total || 0}회 · 최근 20회 표시
  ${(s?.history || []).map((h) => '<div>' + new Date(h.time).toLocaleString('ko-KR') + ' · ' + (h.ok ? '정답' : '오답') + '</div>').join('')}</details>
  <div class="english">${prompt}</div>
@@ -2566,10 +2493,6 @@ function quiz() {
       '<span class="info">음원 생성 전 · 글로 풀기</span>',
     )
   }
-  click('qStar', (e) => {
-    star(m)
-    e.target.textContent = fav(m) ? '★' : '☆'
-  })
   startMic = () => record(grade, expected)
   click('mic', startMic)
   enableVoice()
@@ -2667,8 +2590,7 @@ function go(n,mode) {
     nav.querySelector('[data-page="'+i+'"]').classList.toggle('active', n === i)
   })
   if (!n) {
-    showPackStar()
-    renderLines()
+      renderLines()
     if (pack.lines.filter((x) => x.ready).length !== rows.length ||
         rows.some(r => r.variant !== !!variantFor(r.id)))
       loadPack(pack.id)

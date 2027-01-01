@@ -4,14 +4,13 @@ const drawKey = 'loop.study.draw.v1'
 function drawPreferences(){
   try {
     const p=JSON.parse(localStorage.getItem(drawKey))
-    return {scope:['전체','미학습','즐겨찾기'].includes(p?.scope)?p.scope:'전체',count:['5','10','20','50','전체'].includes(p?.count)?p.count:'10'}
+    return {scope:['전체','미학습'].includes(p?.scope)?p.scope:'전체',count:['5','10','20','50','전체'].includes(p?.count)?p.count:'10'}
   } catch {return {scope:'전체',count:'10'}}
 }
 let studySession, studySpeed = 1
 const graded = m => !!state.stats[m.id]?.total
 const finishedGroup = g => g.parts.every(graded)
 const untouched = g => !g.parts.some(graded)
-const starredGroup = g => state.stars.includes('pack:'+g.parts[0].pid) || g.parts.some(m=>state.stars.includes(m.id))
 function shuffled(groups) {
   const a = groups.slice()
   for(let i=a.length-1;i>0;i--) {
@@ -68,11 +67,11 @@ function studyHome(random=false) {
   if(saved)click('resumeStudy',()=>{studySession=saved;saveSession();showStudy()})
   const summary=$('studySummary')
   if(random) {
-    summary.innerHTML='<label>출제 범위<select id="drawScope"><option>전체</option><option>미학습</option><option>즐겨찾기</option></select></label><label>출제 구절 수<select id="drawCount"><option>5</option><option selected>10</option><option>20</option><option>50</option><option>전체</option></select></label><button class="blue wideStudy" id="drawStart"></button>'
+    summary.innerHTML='<label>출제 범위<select id="drawScope"><option>전체</option><option>미학습</option></select></label><label>출제 구절 수<select id="drawCount"><option>5</option><option selected>10</option><option>20</option><option>50</option><option>전체</option></select></label><button class="blue wideStudy" id="drawStart"></button>'
     const prefs=drawPreferences()
     $('drawScope').value=prefs.scope
     $('drawCount').value=prefs.count
-    const pool=()=>chunkCards().map(m=>({parts:[m]})).filter([()=>true,untouched,starredGroup][$('drawScope').selectedIndex])
+    const pool=()=>chunkCards().map(m=>({parts:[m]})).filter([()=>true,untouched][$('drawScope').selectedIndex])
     const count=()=>Math.min(Number($('drawCount').value)||Infinity,pool().length)
     function update(){
       $('drawStart').textContent=count()?'랜덤 시험 시작 · '+count()+'구절':'출제 가능한 구절이 없어요'
@@ -153,9 +152,20 @@ function attemptLabel(h){
   if(h?.understanding==='missed')return '받아쓰기 정답 · 이해 실패 · 복습 등록'
   return h?.ok?'정답 기록 완료':'받아쓰기 오답 · 복습 등록'
 }
-function wrongCards(){
-  return reviewCards().filter(m=>state.stats[m.id]?.history?.[0]?.ok===false)
-    .sort((a,b)=>state.stats[b.id].history[0].time-state.stats[a.id].history[0].time)
+function lastMistake(s){return s?.lastWrong||s?.history?.find(h=>!h.ok)}
+function wrongCards(excluded=false){
+  return reviewCards().filter(m=>{const s=state.stats[m.id];return s?.wrong>0&&!!s.wrongExcluded===excluded})
+    .sort((a,b)=>(lastMistake(state.stats[b.id])?.time||0)-(lastMistake(state.stats[a.id])?.time||0))
+}
+async function changeWrong(m,task){
+  const s=state.stats[m.id]
+  if(!s)return
+  if(task==='reset-wrong'&&!confirm('이 구절의 누적 오답 횟수를 0으로 초기화할까요? 판정 이력과 복습 일정은 유지해요.'))return
+  const old={...s}
+  if(task==='reset-wrong'){s.wrong=0;s.wrongExcluded=true}
+  else s.wrongExcluded=task==='dismiss-wrong'
+  try{await save();if(page===1&&wrongPracticeActive)review()}
+  catch{state.stats[m.id]=old}
 }
 let wrongPracticeActive=false, wrongReason=-1
 function reviewHome(tab=0){
@@ -163,20 +173,19 @@ function reviewHome(tab=0){
   const host=$('reviewHome')
   wrongPracticeActive=tab===3
   $('manualReview').hidden=tab!==2&&tab!==3
-  $('reviewStandardFilters').hidden=wrongPracticeActive
   $('reviewWrongFilter').hidden=!wrongPracticeActive
-  host.innerHTML='<div class="studyTabs">'+['오늘의 복습','표현장','체크 목록','오답 연습'].map((t,i)=>'<button class="'+(i===tab?'on':'')+'">'+t+'</button>').join('')+'</div><div id="reviewBody"></div>'
-  ;[...host.firstChild.children].forEach((b,i)=>b.onclick=()=>reviewHome(i))
+  host.innerHTML='<div class="studyTabs">'+['오늘의 복습','표현장','오답 연습'].map((t,i)=>'<button class="'+([0,1,3][i]===tab?'on':'')+'">'+t+'</button>').join('')+'</div><div id="reviewBody"></div>'
+  ;[...host.firstChild.children].forEach((b,i)=>b.onclick=()=>reviewHome([0,1,3][i]))
   if(tab===3){
     reviewHidden=false;reviewTranslation=true
-    $('reviewWrongFilter').innerHTML=['전체 오답',...reasonNames].map((x,i)=>'<option value="'+(i-1)+'">'+x+'</option>').join('')
+    $('reviewWrongFilter').innerHTML=['전체 오답',...reasonNames].map((x,i)=>'<option value="'+(i-1)+'">'+x+'</option>').join('')+'<option value="-2">해제한 오답</option>'
     $('reviewWrongFilter').value=wrongReason
     $('reviewWrongFilter').onchange=e=>{wrongReason=Number(e.target.value);review()}
     review();return
   }
   if(tab===2){review();return}
   if(tab===1)return notebook()
-  const all=reviewCards(), now=Date.now(), time=m=>state.stats[m.id]?.dueAt||0
+  const all=reviewCards().filter(graded), now=Date.now(), time=m=>state.stats[m.id]?.dueAt||0
   const completed=all.filter(m=>{const h=state.stats[m.id]?.history?.[0];return h?.ok&&new Date(h.time).toDateString()===new Date(now).toDateString()}).length
   const due=all.filter(m=>time(m)<=now).sort((a,b)=>time(a)-time(b))
   const future=all.filter(m=>time(m)>now).sort((a,b)=>time(a)-time(b))
@@ -184,8 +193,12 @@ function reviewHome(tab=0){
   const pending=all.filter(m=>state.stats[m.id]?.history?.[0]?.ok===false&&time(m)>now)
   body.innerHTML='<article class="dueCard"><small>지금 풀 수 있는 구절</small><h2>'+due.length+'구절</h2><button id="dueStart" class="blue wideStudy" '+(!due.length?'disabled':'')+'>복습 시작</button>'+
     (next?'<p>다음 복습 · '+new Date(time(next)).toLocaleString('ko-KR',{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'})+'</p>':'')+
-    '<small>오답 대기 '+pending.length+' · 직접 체크한 미학습 '+due.filter(m=>!graded(m)).length+' · 오늘 정답 '+completed+'</small></article>'
+    '<small>오답 대기 '+pending.length+' · 오늘 정답 '+completed+'</small></article>'
   click('dueStart',()=>beginStudy(reviewPlan(due),false,true))
+  if(state.marks.some(m=>m.full==null)){
+    body.insertAdjacentHTML('beforeend','<button id="savedRanges" class="wideStudy">저장한 A–B 구간</button>')
+    click('savedRanges',()=>{reviewType=0;reviewHome(2)})
+  }
   if(next){
     const t=new Date();t.setHours(24,0,0,0)
     let start=now
@@ -212,15 +225,16 @@ function reasonsFor(m,box,afterSave,expanded=false){
   button.onclick=async()=>{
     if(button.disabled)return
     button.disabled=true
-    const before=h.reasons
+    const before=h.reasons, stats=state.stats[m.id], oldLast=stats.lastWrong
     h.reasons=[...box.querySelectorAll('input')].flatMap((b,i)=>b.checked?(reasonCodes[i].some(code=>before?.includes(code))?reasonCodes[i].filter(code=>before.includes(code)):[reasonCodes[i][0]]):[])
     if(before?.includes(5))h.reasons.push(5)
+    stats.lastWrong={...h}
     try{
       await save()
       if(!box.isConnected)return
       box.querySelector('details').open=false
       afterSave?.()
-    } catch {h.reasons=before}
+    } catch {h.reasons=before;stats.lastWrong=oldLast}
     finally {button.disabled=false}
   }
 }
@@ -252,7 +266,7 @@ async function playNote(m,b){
 }
 function notebook(){
   const body=$('reviewBody')
-  body.innerHTML='<input type="search" id="studySearch" placeholder="표현·뜻·메모 검색"><div class="studyTabs">'+['전체','단어','숙어','즐겨찾기'].map(t=>'<button>'+t+'</button>').join('')+'</div><div id="noteList"></div>'
+  body.innerHTML='<input type="search" id="studySearch" placeholder="표현·뜻·메모 검색"><div class="studyTabs">'+['전체','단어','숙어'].map(t=>'<button>'+t+'</button>').join('')+'</div><div id="noteList"></div>'
   let filter=0
   const buttons=[...body.querySelectorAll('button')]
   function draw(){
@@ -260,14 +274,13 @@ function notebook(){
     const host=$('noteList');host.replaceChildren()
     for(const n of (state.notes||[]).slice().reverse()){
       const m=noteMark(n)
-      if(!m||![true,n.indices.length===1,n.indices.length>1,n.star][filter])continue
+      if(!m||![true,n.indices.length===1,n.indices.length>1][filter])continue
       const term=phraseOf(m,n.indices)
       if(![term,n.meaning,n.memo].join(' ').toLowerCase().includes($('studySearch').value.toLowerCase().trim()))continue
       const item=document.createElement('article')
-      item.innerHTML='<div class="row"><button class="termOpen">'+esc(term)+'</button><button aria-label="즐겨찾기">'+(n.star?'★':'☆')+'</button></div><p>'+esc(n.meaning||n.memo||excerpt(m))+'</p><div class="row"><small>구절 오답 '+(state.stats[m.id]?.wrong||0)+'회</small><button>▶ 구절 듣기</button></div>'
-      const [edit,fav,play]=item.querySelectorAll('button')
+      item.innerHTML='<div class="row"><button class="termOpen">'+esc(term)+'</button></div><p>'+esc(n.meaning||n.memo||excerpt(m))+'</p><div class="row"><small>구절 오답 '+(state.stats[m.id]?.wrong||0)+'회</small><button>▶ 구절 듣기</button></div>'
+      const [edit,play]=item.querySelectorAll('button')
       edit.onclick=()=>editNote(m,n,true)
-      fav.onclick=()=>{n.star=!n.star;save();draw()}
       play.onclick=()=>playNote(m,play)
       host.append(item)
     }

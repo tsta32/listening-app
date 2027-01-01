@@ -847,3 +847,9 @@ dialog {border-color:#345775}
 #reviewHome .studyTabs {display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
 #wrongContext {margin:12px 0}
 #wrongContext summary {font-weight:700;padding:10px 0}
+.chunk {padding-left:0}
+#reviewHome > .studyTabs {grid-template-columns:repeat(3,minmax(0,1fr))}
+#reviewStandardFilters[hidden] {display:none!important}
+.wrongActions {display:flex;gap:7px;margin-top:12px;flex-wrap:wrap}
+.wrongActions button {flex:1;min-height:46px;font-size:15px}
+.wrongActions button[data-task=reset-wrong] {color:#ffa8a5}

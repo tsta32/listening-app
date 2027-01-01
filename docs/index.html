@@ -36,10 +36,6 @@
             ><button id="counter" aria-label="문제 목록">목록</button>
           </div>
           <button id="title">불러오는 중…</button>
-          <div class="row savedPacks">
-            <button id="packStar" aria-pressed="false">☆ 문제 즐겨찾기</button>
-            <button id="savedPacks">즐겨찾기 목록</button>
-          </div>
           <div id="wave">
             <canvas></canvas>
             <div id="region" hidden></div>
@@ -99,13 +95,9 @@
       </section>
       <section id="review" hidden><h1>복습</h1><div id="reviewHome"></div><div id="manualReview" hidden>
         <article class="player">
-          <div class="row"><span id="reviewCategory">직독직해</span><button id="checkList" aria-expanded="false">체크 목록</button></div>
+          <div class="row"><span id="reviewCategory">직독직해</span><button id="checkList" aria-expanded="false">복습 목록</button></div>
           <select id="reviewWrongFilter" aria-label="오답 원인" hidden></select>
           <div id="reviewPicker" hidden>
-            <div class="row" id="reviewStandardFilters">
-              <button id="checked">체크한 줄</button><button id="short">약점 구간</button>
-              <button id="long">문장</button><button id="stars">즐겨찾기</button>
-            </div>
             <div id="list"></div>
           </div>
           <h2 id="reviewTitle"></h2>
@@ -113,7 +105,6 @@
             <div id="reviewWave"><canvas width="800" height="184"></canvas></div>
             <div class="row timing"><span id="reviewPos"></span><input type="range" id="reviewSeek" min="0" step=".01" aria-label="복습 재생 위치"><span id="reviewLen"></span></div>
             <div class="row controls">
-              <button id="reviewStar" aria-label="항목 즐겨찾기"></button>
               <button id="reviewPrev" aria-label="이전 항목"></button>
               <button id="reviewPlay" aria-label="재생"></button>
               <button id="reviewNext" aria-label="다음 항목"></button>
@@ -125,8 +116,8 @@
         <article id="reviewScript" hidden>
           <div class="row"><button id="reviewFold" role="switch">스크립트</button><button id="reviewKo">해석</button><button id="reviewRamp">자동 배속</button></div>
           <div id="reviewText" class="english"></div><p id="reviewLiteral" class="info"></p>
-          <small id="reviewInfo"></small><div id="wrongContext" hidden><details><summary>전체 문장 보기</summary><div id="wrongFullText" class="english"></div><p id="wrongFullKo"></p></details><div class="row"><button data-task="whole">▶ 전체 문장 듣기</button><button data-task="terms">단어·구문 정리</button></div></div>
-          <div class="row reviewActions"><button data-task="test">시험</button><button data-task="open">연습에서 보기</button><button data-task="remove">체크 해제</button></div>
+          <small id="reviewInfo"></small><div id="wrongContext" hidden><details><summary>전체 문장 보기</summary><div id="wrongFullText" class="english"></div><p id="wrongFullKo"></p></details><div class="row"><button data-task="whole">▶ 전체 문장 듣기</button><button data-task="terms">단어·구문 정리</button></div><div class="wrongActions"><button data-task="dismiss-wrong">오답 해제</button><button data-task="restore-wrong" hidden>오답 복원</button><button data-task="reset-wrong">오답 횟수 초기화</button></div></div>
+          <div class="row reviewActions"><button data-task="test">시험</button><button data-task="open">연습에서 보기</button><button data-task="remove">구간 삭제</button></div>
           <button data-task="ask">AI 질문 · 이력</button>
         </article>
       </div></section>
