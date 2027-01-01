@@ -160,7 +160,19 @@
             autocomplete="off"
             placeholder="East US Speech 키 · 저장 안 함"
           />
-          <label id="includeLabel"><input id="includeExisting" type="checkbox"> 기본 샘플과 가져온 음원도 생성 대상에 포함</label>
+          <div class="row" id="conversionControls">
+            <button id="defaultScope">미생성 문장</button>
+            <button id="conversionScope">변환 대기열 0</button>
+          </div>
+          <label id="includeLabel"><input id="includeExisting" type="checkbox"> 전체 Azure 변환 · 미생성/기본/가져온 음원 포함</label>
+          <details id="conversionItems">
+            <summary id="conversionCount">변환 대기열 · 0문장</summary>
+            <div class="row">
+              <button id="allConversions">전체 대기열 추가</button>
+              <button id="clearConversions">대기열 비우기</button>
+            </div>
+            <div id="conversionList"></div>
+          </details>
           <p id="pending"></p>
           <button id="clearTarget" hidden>문장 선택 취소</button>
           <small
