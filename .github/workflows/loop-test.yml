@@ -1,0 +1,26 @@
+name: Loop browser regression
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'docs/**'
+      - 'test.cjs'
+      - '.github/workflows/loop-test.yml'
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-save --package-lock=false playwright@1.62.1
+      - run: npx playwright install --with-deps chromium
+      - name: Run existing browser suite
+        run: |
+          python -m http.server 8174 --bind 127.0.0.1 -d docs > /tmp/loop-test-http.log 2>&1 &
+          export CHROME="$(node -p "require('playwright').chromium.executablePath()")"
+          node test.cjs
