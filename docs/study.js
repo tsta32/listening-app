@@ -443,9 +443,20 @@ const phraseOf=(m,indices)=>{const words=tokens({en:excerpt(m)});return indices.
 async function playNote(m,b){
   try{if(page===1)reviewAudio.pause();await prepareChunk(m);await listen(m,b)}catch{toast('구절 음원을 열지 못했어요.')}
 }
-const vocabSortKey='loop.vocab.sort.v1'
-let vocabSort='registered'
-try{if(localStorage.getItem(vocabSortKey)==='random')vocabSort='random'}catch{}
+// The round order and the notes' current recall decisions are saved atomically.
+function vocabEntries(){
+  return (state.notes||[]).map(n=>({n,m:noteMark(n),key:noteKey(n)})).filter(x=>x.m)
+}
+function vocabRoundFor(entries){
+  const previous=state.vocabRound
+  const valid=new Set(entries.map(x=>x.key))
+  const order=Array.isArray(previous?.order)?[...new Set(previous.order.filter(k=>valid.has(k)))]:[]
+  const restricted=previous?.restricted===true
+  if(!restricted){const seen=new Set(order);for(const {key} of entries)if(!seen.has(key)){order.push(key);seen.add(key)}}
+  const round={order,restricted,excludeKnown:previous?.excludeKnown===true,filter:[0,1,2].includes(previous?.filter)?previous.filter:0}
+  if(JSON.stringify(previous)!==JSON.stringify(round)){state.vocabRound=round;save().catch(()=>{})}
+  return state.vocabRound
+}
 function cleanCardMeaning(value){
   return value.replace(/^[\s~～]*(?:을|를|이|가|은|는|와|과|의|에|에게)(?=\s)/u,'').replace(/[\p{P}\p{S}]+/gu,' ').replace(/\s+/g,' ').trim()
 }
@@ -498,51 +509,75 @@ async function generateVocabMeanings(entries,button,refresh){
 }
 function notebook(){
   const body=$('reviewBody')
-  body.innerHTML='<input type="search" id="studySearch" placeholder="표현·뜻·메모 검색"><div id="vocabTypes" class="studyTabs">'+['전체','단어','숙어'].map(t=>'<button>'+t+'</button>').join('')+'</div><div class="vocabOptions"><select id="vocabSort" aria-label="정렬"><option value="registered">등록순</option><option value="random">랜덤순</option></select><button id="vocabShuffle">다시 섞기</button><button id="vocabHidden">숨긴 카드</button></div><div id="vocabMissing"></div><div id="noteList"></div>'
-  let filter=0,showHidden=false,order=[],flipped=new Set(),expanded=new Set(),pending=false
-  const buttons=[...$('vocabTypes').children],sort=$('vocabSort')
-  sort.value=vocabSort
-  function reorder(){order=(vocabSort==='random'?shuffled(state.notes||[]):(state.notes||[]).slice()).map(noteKey)}
-  reorder()
-  async function change(n,patch){
+  body.innerHTML='<input type="search" id="studySearch" placeholder="표현·뜻·메모 검색"><div id="vocabTypes" class="studyTabs">'+['전체','단어','숙어'].map(t=>'<button>'+t+'</button>').join('')+'</div><div id="vocabViews" class="studyTabs"><button id="vocabActive">복습 카드</button><button id="vocabKnown">기억남</button><button id="vocabHidden">숨긴 카드</button></div><div class="vocabOptions"><button id="vocabShuffle">↻ 랜덤으로 섞기</button></div><div class="vocabProgress"><span id="vocabProgress"></span><label><input id="vocabExcludeKnown" type="checkbox"> 전회차 기억남 카드 제외</label><button id="vocabRestart" class="blue wideStudy" hidden>테스트 재실행</button><small id="vocabRestartHint" hidden>기억안남 카드가 없어요. 제외 옵션을 끄면 전체 카드를 다시 시험할 수 있어요.</small></div><div id="vocabMissing"></div><div id="noteList"></div>'
+  const initial=vocabEntries()
+  let round=vocabRoundFor(initial),view='active',flipped=new Set(initial.filter(({n})=>n.remembered===false).map(x=>x.key)),expanded=new Set(),pending=false
+  const buttons=[...$('vocabTypes').children]
+  async function change(next,patches=[]){
     if(pending)return false
     pending=true
-    const previous={...n};Object.assign(n,patch)
-    try{await save();return true}catch{for(const k of Object.keys(patch)){if(previous[k]===undefined)delete n[k];else n[k]=previous[k]}return false}
-    finally{pending=false}
+    const locked=[...body.querySelectorAll('button:enabled,input:enabled')]
+    locked.forEach(b=>b.disabled=true)
+    const prior=state.vocabRound,snapshots=patches.map(([n,patch])=>[n,Object.fromEntries(Object.keys(patch).map(k=>[k,n[k]]))])
+    state.vocabRound=next
+    for(const [n,patch] of patches)for(const [k,v] of Object.entries(patch)){if(v===undefined)delete n[k];else n[k]=v}
+    try{await save();round=next;return true}catch{
+      state.vocabRound=prior
+      for(const [n,patch] of snapshots)for(const [k,v] of Object.entries(patch)){if(v===undefined)delete n[k];else n[k]=v}
+      return false
+    }finally{pending=false;locked.forEach(b=>b.disabled=false)}
+  }
+  function activeEntries(){
+    const notes=new Map(vocabEntries().map(x=>[x.key,x]))
+    return round.order.map(k=>notes.get(k)).filter(x=>x&&!x.n.vocabHidden)
   }
   function draw(){
-    buttons.forEach((b,i)=>b.classList.toggle('on',i===filter))
-    $('vocabShuffle').hidden=vocabSort!=='random'
-    $('vocabHidden').classList.toggle('on',showHidden)
-    $('vocabHidden').textContent=showHidden?'복습 카드':'숨긴 카드 '+(state.notes||[]).filter(n=>n.vocabHidden).length
+    if(!body.isConnected||!body.querySelector('#noteList'))return
+    buttons.forEach((b,i)=>b.classList.toggle('on',i===round.filter))
+    const all=vocabEntries(),active=activeEntries(),known=active.filter(x=>x.n.remembered===true),missed=active.filter(x=>x.n.remembered===false),unanswered=active.filter(x=>x.n.remembered===undefined),hidden=all.filter(x=>x.n.vocabHidden)
+    const complete=!unanswered.length&&(active.length>0||(round.restricted&&all.some(x=>!x.n.vocabHidden)))
+    for(const [id,name,count,label] of [['vocabActive','active',unanswered.length+missed.length,'복습 카드'],['vocabKnown','known',known.length,'기억남'],['vocabHidden','hidden',hidden.length,'숨긴 카드']]){
+      $(id).classList.toggle('on',view===name);$(id).textContent=label+' '+count
+    }
+    $('vocabShuffle').hidden=view!=='active'
+    $('vocabProgress').textContent='분류 '+(known.length+missed.length)+' / '+active.length+' · 기억안남 '+missed.length
+    $('vocabExcludeKnown').checked=round.excludeKnown
+    $('vocabRestart').hidden=!complete
+    $('vocabRestart').disabled=round.excludeKnown&&!missed.length
+    $('vocabRestartHint').hidden=!(complete&&round.excludeKnown&&!missed.length)
     const host=$('noteList');host.replaceChildren()
-    const notes=new Map((state.notes||[]).map(n=>[noteKey(n),n]))
-    const entries=[...order,...[...notes.keys()].filter(k=>!order.includes(k))].map(k=>notes.get(k)).filter(Boolean).map(n=>({n,m:noteMark(n)})).filter(x=>x.m)
-    const missing=entries.filter(({n,m})=>!noteMeaning(n,m))
+    const entries=view==='hidden'?hidden:view==='known'?known:[...unanswered,...missed]
+    const missing=all.filter(({n,m})=>!noteMeaning(n,m))
     $('vocabMissing').replaceChildren()
     if(missing.length){
       const make=document.createElement('button');make.textContent='미등록 뜻 생성 · '+missing.length+'개';make.className='wideStudy';make.disabled=asking
       make.onclick=()=>generateVocabMeanings(missing,make,draw);$('vocabMissing').append(make)
     }
-    for(const {n,m} of entries){
-      if(!!n.vocabHidden!==showHidden||![true,n.indices.length===1,n.indices.length>1][filter])continue
-      const term=phraseOf(m,n.indices),meaning=noteMeaning(n,m),key=noteKey(n)
+    for(const {n,m,key} of entries){
+      if(![true,n.indices.length===1,n.indices.length>1][round.filter])continue
+      const term=phraseOf(m,n.indices),meaning=noteMeaning(n,m)
       if(![term,meaning,n.meaning,n.memo].join(' ').toLowerCase().includes($('studySearch').value.toLowerCase().trim()))continue
-      const item=document.createElement('article');item.className='vocabCard'
+      const item=document.createElement('article');item.className='vocabCard';item.dataset.noteKey=key
       const status=document.createElement('small');status.className='vocabStatus';status.textContent=n.remembered===undefined?'미복습':n.remembered?'기억남':'기억안남';status.dataset.recall=n.remembered===undefined?'new':n.remembered?'yes':'no'
       const face=document.createElement('button');face.className='vocabFace';face.textContent=flipped.has(key)?meaning||'뜻 미등록':term
       face.setAttribute('aria-label',flipped.has(key)?'영어 보기':'뜻 보기')
       face.setAttribute('aria-pressed',String(flipped.has(key)))
       face.onclick=()=>{if(flipped.has(key))flipped.delete(key);else flipped.add(key);face.textContent=flipped.has(key)?meaning||'뜻 미등록':term;face.setAttribute('aria-label',flipped.has(key)?'영어 보기':'뜻 보기');face.setAttribute('aria-pressed',String(flipped.has(key)))}
-      const actions=document.createElement('div');actions.className='vocabActions'
+      const actions=document.createElement('div');actions.className='vocabActions';actions.hidden=view==='hidden'
       for(const [ok,label] of [[true,'기억남'],[false,'기억안남']]){
-        const b=document.createElement('button');b.textContent=label;b.dataset.recall=ok?'yes':'no'
-        b.onclick=async()=>{if(await change(n,{remembered:ok})){if(!ok&&!flipped.has(key))face.click();status.textContent=label;status.dataset.recall=b.dataset.recall}}
+        const b=document.createElement('button');b.textContent=label;b.dataset.recall=ok?'yes':'no';b.setAttribute('aria-pressed',String(n.remembered===ok))
+        b.onclick=async()=>{
+          if(n.remembered===ok){if(!ok&&!flipped.has(key))face.click();return}
+          const next={...round,order:ok?round.order:[...round.order.filter(k=>k!==key),key]}
+          if(await change(next,[[n,{remembered:ok}]])){
+            if(!ok)flipped.add(key)
+            draw()
+          }
+        }
         actions.append(b)
       }
-      const hide=document.createElement('button');hide.textContent=showHidden?'숨기기 해제':'카드 숨기기'
-      hide.onclick=async()=>{if(await change(n,{vocabHidden:!n.vocabHidden})){flipped.delete(key);expanded.delete(key);draw()}}
+      const hide=document.createElement('button');hide.textContent=view==='hidden'?'숨기기 해제':'카드 숨기기'
+      hide.onclick=async()=>{if(await change(round,[[n,{vocabHidden:!n.vocabHidden}]])){flipped.delete(key);expanded.delete(key);draw()}}
       const details=document.createElement('details');details.className='vocabExplanation';details.open=expanded.has(key)
       const summary=document.createElement('summary');summary.textContent='AI 설명 · 상세'
       const explanation=document.createElement('p');explanation.textContent=[n.meaning!==meaning?n.meaning:'',n.memo].filter(Boolean).join('\n')||'저장된 설명이 없어요.'
@@ -553,12 +588,29 @@ function notebook(){
       details.ontoggle=()=>{if(details.open)expanded.add(key);else expanded.delete(key)}
       item.append(status,face,actions,hide,details);host.append(item)
     }
-    if(!host.children.length)host.textContent='표시할 카드가 없어요.'
+    if(!host.children.length)host.textContent=view==='active'&&complete?'모든 카드 분류 완료':'표시할 카드가 없어요.'
   }
-  sort.onchange=()=>{vocabSort=sort.value;try{localStorage.setItem(vocabSortKey,vocabSort)}catch{};reorder();flipped.clear();expanded.clear();draw()}
-  click('vocabShuffle',()=>{reorder();flipped.clear();expanded.clear();draw()})
-  click('vocabHidden',()=>{showHidden=!showHidden;flipped.clear();expanded.clear();draw()})
-  buttons.forEach((b,i)=>b.onclick=()=>{filter=i;draw()})
+  click('vocabShuffle',async()=>{
+    const active=activeEntries(),pendingKeys=active.filter(x=>x.n.remembered===undefined).map(x=>x.key)
+    // Shuffle unanswered cards only: prior verdicts and the failed-queue order remain unchanged.
+    const shuffledKeys=shuffled(pendingKeys),replace=new Set(pendingKeys)
+    let i=0
+    if(await change({...round,order:round.order.map(k=>replace.has(k)?shuffledKeys[i++]:k)}))draw()
+  })
+  for(const [id,name] of [['vocabActive','active'],['vocabKnown','known'],['vocabHidden','hidden']])click(id,()=>{view=name;draw()})
+  $('vocabExcludeKnown').onchange=async()=>{await change({...round,excludeKnown:$('vocabExcludeKnown').checked});draw()}
+  click('vocabRestart',async()=>{
+    const active=activeEntries()
+    if(active.some(x=>x.n.remembered===undefined)||(!active.length&&!round.restricted))return
+    const all=vocabEntries(),eligible=round.excludeKnown?active.filter(x=>x.n.remembered===false):all.filter(x=>!x.n.vocabHidden)
+    if(!eligible.length)return
+    const next={...round,order:[...shuffled(eligible.map(x=>x.key)),...(!round.excludeKnown?all.filter(x=>x.n.vocabHidden).map(x=>x.key):[])],restricted:round.excludeKnown,filter:0}
+    if(await change(next,all.filter(x=>!x.n.vocabHidden).map(({n})=>[n,{remembered:undefined}]))){
+      view='active';flipped.clear();expanded.clear();$('studySearch').value='';draw()
+      $('vocabProgress').scrollIntoView({block:'nearest'})
+    }
+  })
+  buttons.forEach((b,i)=>b.onclick=async()=>{await change({...round,filter:i});draw()})
   $('studySearch').oninput=draw;draw()
 }
 function editNote(m,original,allowContext=false){

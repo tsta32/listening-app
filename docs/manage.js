@@ -815,8 +815,9 @@ click('add', async () => {
 })
 click('backup', async () => {
   try {
-    const snapshot = structuredClone(state),
-      files = { 'loop.json': fflate.strToU8(JSON.stringify(snapshot)) }
+    const snapshot = structuredClone(state)
+    delete snapshot.vocabRound // Device-local round; restored notes keep their recall decisions.
+    const files = { 'loop.json': fflate.strToU8(JSON.stringify(snapshot)) }
     for (const x of snapshot.packs
       .flatMap((p) => p.lines)
       .filter((l) => l.ready)
@@ -1111,7 +1112,7 @@ if ('serviceWorker' in navigator)
   navigator.serviceWorker
     .register('./sw.js')
     .then(() => navigator.serviceWorker.ready)
-    .then(() => ($('offline').textContent = '오프라인 준비 완료 · v1.6 (038)'))
+    .then(() => ($('offline').textContent = '오프라인 준비 완료 · v1.6 (039)'))
     .catch(
       () =>
         ($('offline').textContent =
