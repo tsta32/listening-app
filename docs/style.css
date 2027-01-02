@@ -993,3 +993,15 @@ button.askMemoAdd:not(:disabled){background:#ffe100;color:#241e00;font-weight:80
 .meaningOfferActions{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .meaningOfferActions button{min-height:48px}
 .meaningOfferActions [data-meaning-confirm]{background:#bda0f7;color:#231d35;font-weight:800}
+
+#vocabViews{grid-template-columns:repeat(2,minmax(0,1fr))}
+#termDelete{margin-top:12px;min-height:44px}
+
+#termOrigin{margin-bottom:10px;min-height:44px}
+#termRegistered:empty{display:none}
+#termRegistered{border-bottom:1px solid #30475f;padding-bottom:12px;margin-bottom:12px}
+#termRegistered h3{margin:0 0 8px}
+.termRegisteredRow{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;margin:6px 0}
+.termRegisteredEdit{text-align:left;overflow-wrap:anywhere;min-height:44px}
+.termRegisteredEdit[aria-pressed=true]{outline:1px solid #56f3e5;color:#56f3e5}
+.termRegisteredDelete{min-height:44px}
