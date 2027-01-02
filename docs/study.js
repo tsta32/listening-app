@@ -82,7 +82,7 @@ function studyHome(random=false) {
 }
 function beginStudy(groups,random=false,review=false){
   if(!groups.length)return
-  studySession={ids:groups.map(g=>review||random?chunkKey(g.parts[0]):g.parts[0].lid),index:0,random,byChunk:random,review,since:Date.now()}
+  studySession={ids:groups.map(g=>review||random?chunkKey(g.parts[0]):g.parts[0].lid),index:0,random,byChunk:random,review,since:Date.now(),history:new Map()}
   if(review)studySession.plan=groups
   studySpeed=1
   if(page!==2)go(2,'study')
@@ -106,6 +106,44 @@ function showStudy(){
   const item=s.plan?.[q]||lookup.get(s.ids[q])
   if(s.review)studySpeed=1
   renderChunkQuiz(item,s.ids.length,null,m=>state.stars.includes(m.id))
+  window.scrollTo(0,0)
+}
+// Previously graded questions are read-only within this running test.
+function showStudyHistory(index){
+  const s=studySession,paper=$('paper')
+  if(!s||!paper||!s.history.has(index)||page!==2)return
+  if(recordingController){toast('녹음을 마친 뒤 이전 문제를 확인하세요.');return}
+  stopSample();$('recorded')?.pause()
+  if(!paper.hidden)s.historyScroll=window.scrollY
+  paper.hidden=true
+  let host=$('studyHistory')
+  if(!host){host=document.createElement('div');host.id='studyHistory';$('question').append(host)}
+  const item=s.history.get(index),keys=[...s.history.keys()],pos=keys.indexOf(index)
+  host.innerHTML='<div class="row"><strong>푼 문제 · '+(index+1)+' / '+s.ids.length+'</strong><button id="historyReturn">현재 문제</button></div><div id="historyRows"></div><button id="historyKo" aria-pressed="false">해석 표시</button><button id="historyListen" class="historyListen">▶ '+(item.singleUnit?'구절':'문장')+' 듣기</button><div class="historyNav"><button id="historyPrev">‹ 이전 문제</button><button id="historyNext">다음 문제 ›</button></div>'
+  const finish=()=>{
+    stopSample();host.remove();paper.hidden=false;window.scrollTo(0,s.historyScroll||0)
+  }
+  click('historyReturn',finish)
+  for(const result of item.rows){
+    const box=document.createElement('section');box.className='chunkQuizRow'
+    if(result.verdict)box.dataset.verdict=result.verdict
+    box.append(result.words.cloneNode(true))
+    const status=document.createElement('p');status.className='historyStatus';status.textContent=result.status;box.append(status)
+    if(result.answer){const answer=document.createElement('p');answer.className='chunkYourAnswer';answer.textContent=result.answer;box.append(answer)}
+    if(result.verdict){const meaning=document.createElement('p');meaning.className='chunkQuizMeaning';meaning.hidden=true;meaning.textContent=result.meaning;box.append(meaning)}
+    $('historyRows').append(box)
+  }
+  click('historyKo',()=>{
+    const show=$('historyKo').getAttribute('aria-pressed')!=='true'
+    $('historyKo').setAttribute('aria-pressed',String(show));on('historyKo',show)
+    for(const el of host.querySelectorAll('.chunkQuizMeaning'))el.hidden=!show
+  })
+  $('historyListen').disabled=!item.playable
+  click('historyListen',e=>listen(item.audio,e.currentTarget,!item.singleUnit))
+  $('historyPrev').disabled=pos===0
+  click('historyPrev',()=>showStudyHistory(keys[pos-1]))
+  $('historyNext').textContent=pos===keys.length-1?'현재 문제로 돌아가기':'다음 문제 ›'
+  click('historyNext',()=>pos===keys.length-1?finish():showStudyHistory(keys[pos+1]))
   window.scrollTo(0,0)
 }
 click('examBack',()=>{if(studySession?.review){go(1);reviewHome(0)}else studyHome(!!studySession?.random)})
