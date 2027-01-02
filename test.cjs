@@ -678,8 +678,48 @@ const { chromium } = require('playwright'),
     assert.equal(await f.locator('#resumeStudy').count(),0)
     assert(await f.evaluate(id=>!studySession&&localStorage.getItem('loop.study.session.v1')===null&&state.stats[id].wrongActive===true,slowId))
     await f.evaluate(()=>go(1))
+    await f.evaluate(async ids=>{
+      state.stats[ids[0]].pronunciationBlocked=true
+      state.stats[ids[0]].highlightedWords=[0]
+      state.stats[ids[1]].reviewExcluded=true
+      await save()
+    },[slowId,correctId])
     await f.click('#reviewHome .studyTabs button:nth-child(4)')
-    assert(await f.locator('#reviewBody article').count()===3)
+    assert.equal(await f.locator('#weaknessLists .weaknessGroup').count(),2)
+    assert.equal(await f.locator('#weaknessLists details[open]').count(),0)
+    assert(await f.isChecked('#weaknessExclude'))
+    await f.click('#weaknessLists article:first-child summary')
+    assert.equal(await f.locator('#weaknessLists details[open]').count(),1)
+    assert(await f.evaluate(id=>weaknessEvidence(true).every(x=>x.phrase!==excerpt(chunkCards().find(m=>m.id===id))),correctId))
+    let reports=[]
+    await f.route('https://lively-wave-a149.tsta32.workers.dev/**',r=>{
+      const body=r.request().postDataJSON()
+      reports.push(JSON.parse(body.messages[1].content))
+      return r.fulfill({json:{choices:[{message:{content:'테스트 AI 약점 결과'}}]}})
+    })
+    await f.click('#weaknessAnalyze')
+    assert.equal(reports.length,0)
+    await f.click('#sendWeaknessReport')
+    await f.waitForSelector('#weaknessResponse:text("테스트 AI 약점 결과")')
+    await f.waitForFunction(()=>state.weaknessReports?.length===1&&$('sendWeaknessReport').hidden)
+    assert.equal(reports.length,1)
+    assert(reports[0].marks.some(m=>m.unheard?.scope==='words'&&m.slowTranslation))
+    assert.equal(reports[0].marks.length,await f.evaluate(()=>weaknessEvidence(true).length))
+    await f.click('#close')
+    await f.uncheck('#weaknessExclude')
+    await f.click('#weaknessCountermeasure')
+    assert.equal(reports.length,1)
+    await f.click('#sendWeaknessReport')
+    await f.waitForFunction(()=>state.weaknessReports?.length===2&&$('sendWeaknessReport').hidden)
+    assert.equal(reports[1].marks.length,reports[0].marks.length+1)
+    assert(await f.evaluate(async()=>{
+      const saved=(await io('state')).weaknessReports
+      return saved.length===2&&saved.every(r=>Number.isSafeInteger(r.time)&&r.answer==='테스트 AI 약점 결과')&&saved[0].kind==='countermeasure'&&saved[1].kind==='analysis'&&mergeWeaknessReports(saved,saved).length===2
+    }))
+    await f.click('#close')
+    assert.equal(await f.locator('#weaknessHistory details').count(),2)
+    await f.click('#weaknessHistory details:first-child summary')
+    assert(await f.isVisible('#weaknessHistory details:first-child .weaknessAnswer'))
     await f.evaluate(id=>reviewHome(3,0,id),correctId)
     await f.waitForFunction(ids=>ids.every(id=>reviewItems.some(m=>m.id===id)),[slowId,correctId])
     await f.waitForSelector('#reviewMarks [data-mark=meaning][aria-pressed=true]')
@@ -733,6 +773,17 @@ const { chromium } = require('playwright'),
     await f.click('#reviewFirst')
     await f.waitForFunction(()=>currentMark===reviewItems[0]&&!$('reviewPlay').disabled)
     assert(await f.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+    await f.evaluate(()=>go(3))
+    const reportDownload=f.waitForEvent('download')
+    await f.click('#backup')
+    const reportPath=await (await reportDownload).path()
+    await f.setInputFiles('#file',reportPath)
+    await f.waitForFunction(()=>!busy&&$('toast').textContent.includes('가져오기 완료'))
+    assert(await f.evaluate(()=>state.weaknessReports.length===2&&state.weaknessReports.every(r=>r.time>0)))
+    await f.evaluate(()=>go(1))
+    await f.click('#reviewHome .studyTabs button:nth-child(4)')
+    assert(!(await f.isChecked('#weaknessExclude')))
+    assert.equal(await f.locator('#weaknessHistory details').count(),2)
     assert.deepEqual(errors, [])
     console.log(
       'PASS Playback, selection, overlap, reset, repeat, review, dictation, mocked synthesis, offline reload, ZIP restore',

@@ -1254,7 +1254,7 @@ async function selectReview(m, autoplay = false) {
   }
 }
 function review(keepPicker=false) {
-  reviewItems = wrongPracticeActive?weaknessCards(wrongReason):state.marks.filter(m => [
+  reviewItems = wrongPracticeActive?weaknessCards(wrongReason,wrongReason>=0&&weaknessExclude):state.marks.filter(m => [
     m.full == null, m.full === true, state.stars.includes(m.id), m.full === false
   ][reviewType])
   selectReview(reviewItems.includes(currentMark) ? currentMark : reviewItems[0])
