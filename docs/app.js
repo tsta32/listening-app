@@ -2281,9 +2281,10 @@ function renderChunkQuiz(group, count, due, fav) {
       <div data-translation></div>
       <div class="correction"><button class="good" data-row-manual="true">정답으로 정정</button>
       <button class="bad" data-row-manual="false">받아쓰기 오답으로 정정</button></div>
-      <div class="chunkQuizActions"><button data-terms>단어·구문 정리</button><button data-row-ask>AI 질문</button></div>
+      <div class="chunkResultKoSlot"></div><div class="chunkResultActions"><button data-row-ask>AI 질문</button><button data-terms>단어·구문 정리</button></div>
       ${singleUnit?'<details><summary>전체 문맥</summary><p>'+esc(line.en)+'</p></details>':''}
       ${scores.replace(/<button id="retrySpeech">[^<]*<\/button>/,'')}`
+    result.querySelector('.chunkResultKoSlot').append($('chunkQuizKo'))
     button(row,'[data-row-manual="true"]').onclick = () => verdict(row,true)
     button(row,'[data-row-manual="false"]').onclick = () => verdict(row,false)
     const context=()=>singleUnit||rows.every(r=>r.graded)

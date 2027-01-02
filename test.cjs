@@ -413,6 +413,7 @@ const { chromium } = require('playwright'),
     await click(row(0)+' [data-highlight-word="1"]')
     await wait("state.stats['"+addedId+"'].translationWords?.join(',')==='1' && !document.querySelector('[data-mark=meaning]').disabled")
     assert.equal(await p.locator(row(0)+' .markMeaning').count(),1)
+    assert(await ev(`(()=>{const r=document.querySelector('[data-chunk-row="0"]'),ai=r.querySelector('[data-row-ask]'),terms=r.querySelector('[data-terms]'),ko=$('chunkQuizKo'),a=ai.getBoundingClientRect(),t=terms.getBoundingClientRect(),k=ko.getBoundingClientRect();return r.contains(ko)&&a.x<t.x&&Math.abs(a.y-t.y)<1&&Math.abs(k.x-t.x)<1&&k.bottom<=t.top&&a.height>=54&&t.height>=54&&k.height>=48&&getComputedStyle(ai).backgroundColor!==getComputedStyle(terms).backgroundColor&&document.documentElement.scrollWidth<=innerWidth})()`))
     await click(row(0)+' [data-terms]')
     await click('#termWords button:first-child')
     await click('#termWords button:last-child')
