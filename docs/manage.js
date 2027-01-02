@@ -1078,7 +1078,8 @@ async function restore(file) {
       if (!next.marks.some((x) => x.id === m.id)) next.marks.push(m)
     next.readingTransfers=mergeReadingHistory(next.readingTransfers,data.readingTransfers)
     if(data.notes!==undefined)next.notes=mergeNotes(next.notes||[],data.notes,known)
-    if(data.weaknessReports!==undefined)next.weaknessReports=mergeWeaknessReports(next.weaknessReports||[],data.weaknessReports)
+    delete next.weaknessReports // v035 deliberately discards retired AI analysis history, including older backups.
+    if(data.weaknessExports!==undefined)next.weaknessExports=mergeWeaknessExports(next.weaknessExports||[],data.weaknessExports)
     next.stats = { ...data.stats, ...next.stats }
     migrateStats(next.stats)
     next.stars = [...new Set(next.stars.concat(data.stars))]
@@ -1110,7 +1111,7 @@ if ('serviceWorker' in navigator)
   navigator.serviceWorker
     .register('./sw.js')
     .then(() => navigator.serviceWorker.ready)
-    .then(() => ($('offline').textContent = '오프라인 준비 완료 · v1.6 (034)'))
+    .then(() => ($('offline').textContent = '오프라인 준비 완료 · v1.6 (035)'))
     .catch(
       () =>
         ($('offline').textContent =
