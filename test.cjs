@@ -540,6 +540,7 @@ const { chromium } = require('playwright'),
     await e.click('#vocabRestart')
     await e.waitForFunction(()=>state.notes.every(n=>n.remembered===undefined)&&$('vocabRestart').hidden&&document.querySelectorAll('.vocabCard').length===2)
     await e.click('#vocabShuffle')
+    await e.waitForFunction(()=>!$('vocabShuffle').disabled&&document.querySelector('.vocabCard')?.dataset.noteKey===state.vocabRound.order[0])
     const firstKey=await e.locator('.vocabCard').first().getAttribute('data-note-key')
     await e.locator('.vocabActions [data-recall=no]').first().click()
     await e.waitForFunction(key=>document.querySelector('.vocabCard:last-child').dataset.noteKey===key&&document.querySelector('.vocabCard:last-child .vocabFace').getAttribute('aria-pressed')==='true',firstKey)
