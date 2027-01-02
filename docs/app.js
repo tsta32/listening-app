@@ -2119,7 +2119,7 @@ function renderChunkQuiz(group, count, due, fav) {
   const singleUnit=singleReview||!!session?.byChunk
   const whole = {id:'whole:'+line.id, line}
   paper.innerHTML = `
-  <div class="row"><button class="blue" id="listen">${singleUnit?'▶ 구절 듣기':'▶ 문장 듣기'}</button><select id="studySpeed" aria-label="시험 배속">${[.5,.625,.75,.875,1,1.25].map(x=>'<option '+(x===studySpeed?'selected':'')+' value="'+x+'">'+x+'×</option>').join('')}</select><span>${q+1} / ${count}</span></div>
+  <div class="row"><select id="studySpeed" aria-label="시험 배속">${[.5,.625,.75,.875,1,1.25].map(x=>'<option '+(x===studySpeed?'selected':'')+' value="'+x+'">'+x+'×</option>').join('')}</select><span>${q+1} / ${count}</span></div>
   <div id="chunkRows"></div>
   <div class="row chunkQuizTop"><button id="chunkQuizKo" aria-pressed="${chunkQuizTranslation}">해석 표시</button>${singleReview?'<button id="studyRamp" aria-pressed="false">자동 배속</button>':''}
   <span id="chunkProgress" role="status">0 / ${group.parts.length}줄 채점</span></div>
@@ -2127,6 +2127,7 @@ function renderChunkQuiz(group, count, due, fav) {
   <p id="chunkVoiceTarget"></p><button id="mic">말하기</button><button id="discard" hidden>취소</button>
   <fieldset id="voiceOptions" class="info" style="border:none;padding:0;min-width:0"><input hidden type="password" autocomplete="off" id="voiceCode" placeholder="메모리앱 음성 전용 키"></fieldset>
   <textarea id="answer" hidden></textarea><button id="grade" hidden>채점</button><div id="take"></div></details>
+  <button class="blue chunkListenBottom" id="listen">${singleUnit?'▶ 구절 듣기':'▶ 문장 듣기'}</button>
   <button class="blue" id="nextChunkSentence" disabled>다음 문장</button>`
   if(session)$('nextChunkSentence').textContent=q+1===count?'완료':singleUnit?'다음 구절':'다음 문장'
   const rows = group.parts.map((m,i) => {

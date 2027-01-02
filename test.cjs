@@ -510,6 +510,7 @@ const { chromium } = require('playwright'),
     assert(await e.evaluate(()=>studySpeed===1&&$('studySpeed').value==='1'&&$('studyRamp').getAttribute('aria-pressed')==='false'))
     await e.click('#studyRamp')
     assert(await e.evaluate(()=>studySpeed===.5&&$('studyRamp').getAttribute('aria-pressed')==='true'))
+    assert(await e.evaluate(()=>$('listen').previousElementSibling.id==='chunkVoice'&&$('listen').nextElementSibling.id==='nextChunkSentence'&&$('listen').offsetWidth>250))
     await e.click('#listen')
     await e.waitForFunction(()=>!sample.paused&&sample.duration>0)
     await e.evaluate(()=>sample.currentTime=sample.duration-.02)

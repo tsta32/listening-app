@@ -883,3 +883,5 @@ dialog {border-color:#345775}
 .weaknessEntry{width:100%;text-align:left;margin-top:7px;white-space:normal}
 #paper .chunkQuizFoot{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end}
 #paper .chunkQuizFoot [data-row-status]{margin-right:auto}
+
+#paper .chunkListenBottom{display:block;width:100%;min-height:52px;padding:15px;margin-top:12px;scroll-margin-bottom:calc(94px + env(safe-area-inset-bottom))}
