@@ -189,24 +189,24 @@ async function init() {
 const builtInChunks = new Map()
 function registerChunks(demo, raw) {
   const short = [
-    [['Could we move','옮길 수 있을까요'],['the meeting','회의를'],['to Friday morning?','금요일 오전으로']],
-    [["I'll send you",'보내 드릴게요'],['the revised schedule','수정된 일정을'],['this afternoon.','오늘 오후에']],
-    [['Has anyone booked','누가 예약했나요'],['the conference room','회의실을'],['yet?','벌써']],
-    [['Please leave','맡겨 주세요'],['your visitor pass','방문증을'],['at the front desk.','안내 데스크에']],
-    [['The shipment','배송 물품은'],['should arrive','도착할 거예요'],['by the end of the week.','이번 주가 끝날 때까지']],
+    [['Could we move','우리가 옮길 수 있을까요'],['the meeting','회의를'],['to Friday morning?','금요일 오전으로']],
+    [["I'll send you",'당신에게 보내 드릴게요'],['the revised schedule','수정된 일정을'],['this afternoon.','오늘 오후에']],
+    [['Has anyone booked','예약한 사람이 있나요'],['the conference room','회의실을'],['yet?','이미']],
+    [['Please leave','맡겨 주세요'],['your visitor pass','본인의 방문증을'],['at the front desk.','안내 데스크에']],
+    [['The shipment','배송 물품은'],['should arrive','도착할 것으로 예상돼요'],['by the end of the week.','이번 주가 끝날 때까지']],
     [['Would you mind checking','확인해 주시겠어요'],['the invoice','청구서를'],['again?','다시 한번']],
     [['The last train','막차는'],['leaves','출발해요'],['in twenty minutes.','20분 뒤에']],
     [["We're still waiting",'우리는 아직 기다리고 있어요'],['for the test results.','시험 결과를']],
-    [['Could you walk me through','차근차근 설명해 주시겠어요'],['the new procedure?','새 절차를']],
+    [['Could you walk me through','저에게 차근차근 설명해 주시겠어요'],['the new procedure?','새 절차를']],
     [["Let's go over",'함께 검토해 봅시다'],['the changes','변경 사항을'],['before we start.','시작하기 전에']],
   ]
   demo.cards.forEach((line,i) => builtInChunks.set(line.en,short[i]))
   for (const x of raw) builtInChunks.set(x[0],x[4])
   const station = [
     ["I'm not asking you",'너에게 부탁하는 게 아니야'],
-    ['to drive me all the way home;','집까지 데려다 달라고'],
-    ['I was just wondering if','그냥 ~할 수 있을까 해서'],
-    ['you could drop me off at the station','역에 나를 내려 줄 수 있을지'],
+    ['to drive me all the way home;','나를 집까지 운전해 데려다 달라고'],
+    ['I was just wondering if','그냥 ~인지 궁금했어'],
+    ['you could drop me off at the station','네가 나를 역에 내려 줄 수 있다'],
     ["if you're headed that way anyway.",'어차피 그쪽으로 가는 길이라면'],
   ]
   builtInChunks.set(station.map(x => x[0]).join(' '),station)
@@ -219,5 +219,5 @@ function validChunks(en, parts) {
 }
 function chunksFor(line) {
   const parts = line.chunks ?? practicalParts(line)
-  return validChunks(line.en,parts) ? parts : null
+  return validChunks(line.en,parts) ? reviewedWorkParts(line.en,parts) : null
 }

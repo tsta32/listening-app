@@ -15,11 +15,11 @@ const workLessons = [
         "chunks": [
           [
             "Could you get all thirty samples",
-            "전량 30개를 보내 주실 수 있나요"
+            "샘플 30개 전부를 보내 주실 수 있나요"
           ],
           [
             "to us by Friday?",
-            "금요일까지 저희 쪽으로"
+            "저희에게 금요일까지"
           ]
         ],
         "speaker": "A",
@@ -35,15 +35,15 @@ const workLessons = [
         "chunks": [
           [
             "We can ship twelve today,",
-            "오늘 12개는 출하할 수 있지만"
+            "오늘 12개는 출하할 수 있어요"
           ],
           [
             "but the rest won't arrive",
-            "나머지는 도착하지 않아요"
+            "하지만 나머지는 도착하지 않아요"
           ],
           [
             "until next Tuesday.",
-            "다음 주 화요일이 되어야"
+            "다음 주 화요일까지는"
           ]
         ],
         "speaker": "B",
@@ -59,11 +59,11 @@ const workLessons = [
         "chunks": [
           [
             "Would splitting the order",
-            "주문을 나눠서 받으면"
+            "주문을 나누는 것이"
           ],
           [
             "cost us extra?",
-            "비용이 더 들까요"
+            "저희에게 추가 비용을 발생시키나요"
           ]
         ],
         "speaker": "A",
@@ -99,7 +99,7 @@ const workLessons = [
         "chunks": [
           [
             "I'll send it over right away,",
-            "바로 보내 드릴게요"
+            "그것을 바로 보내 드릴게요"
           ],
           [
             "provided those twelve arrive by Friday.",
@@ -153,7 +153,7 @@ const workLessons = [
           ],
           [
             "apply to the boards we've already built?",
-            "이미 조립한 보드에도 적용되나요"
+            "우리가 이미 조립한 보드에 적용되나요"
           ]
         ],
         "speaker": "A",
@@ -189,7 +189,7 @@ const workLessons = [
         "chunks": [
           [
             "So we're changing only the next prototype batch,",
-            "그럼 다음 시제품 물량만 변경하는 거죠"
+            "그러니까 우리는 다음 시제품 물량만 변경하는 거군요"
           ],
           [
             "is that right?",
@@ -303,7 +303,7 @@ const workLessons = [
           ],
           [
             "after the unit had been idle overnight.",
-            "장비를 밤새 세워 둔 뒤"
+            "장비가 밤새 가동되지 않은 뒤"
           ]
         ],
         "speaker": "B",
@@ -323,7 +323,7 @@ const workLessons = [
           ],
           [
             "once the unit warmed up?",
-            "장비가 따뜻해진 뒤에도"
+            "장비가 예열된 후에"
           ]
         ],
         "speaker": "A",
@@ -339,7 +339,7 @@ const workLessons = [
         "chunks": [
           [
             "It ran fine all afternoon,",
-            "오후 내내 잘 작동했지만"
+            "장비는 오후 내내 정상 작동했어요"
           ],
           [
             "so we still haven't pinned down the cause.",
@@ -359,7 +359,7 @@ const workLessons = [
         "chunks": [
           [
             "I'll ask the night shift",
-            "야간조에 요청할게요"
+            "야간조에 부탁할게요"
           ],
           [
             "to save the logs before resetting anything.",
@@ -449,11 +449,11 @@ const workLessons = [
         "chunks": [
           [
             "The peak voltage dropped by twelve volts,",
-            "피크 전압은 12볼트 낮아졌지만"
+            "피크 전압이 12볼트 낮아졌습니다"
           ],
           [
             "but switching losses went up slightly.",
-            "스위칭 손실은 조금 늘었습니다"
+            "하지만 스위칭 손실은 조금 늘었습니다"
           ]
         ],
         "speaker": "A",
@@ -493,11 +493,11 @@ const workLessons = [
           ],
           [
             "so we can't attribute the entire drop",
-            "그래서 감소분 전체의 원인을 돌릴 수 없습니다"
+            "그래서 감소분 전체를 ~ 때문이라고 볼 수 없습니다"
           ],
           [
             "to the resistor change alone.",
-            "저항 변경만으로는"
+            "저항 변경에만"
           ]
         ],
         "speaker": "A",
@@ -513,7 +513,7 @@ const workLessons = [
         "chunks": [
           [
             "Before we settle on a value,",
-            "저항값을 확정하기 전에"
+            "값을 확정하기 전에"
           ],
           [
             "we'll repeat both tests",
@@ -547,7 +547,7 @@ const workLessons = [
         "chunks": [
           [
             "I'd like to explain",
-            "설명드리겠습니다"
+            "설명드리고 싶습니다"
           ],
           [
             "why we're still paying an outside lab",
@@ -555,7 +555,7 @@ const workLessons = [
           ],
           [
             "to inspect our parts.",
-            "부품 검사를 위해"
+            "우리 부품을 검사하도록"
           ]
         ],
         "speaker": "A",
@@ -575,7 +575,7 @@ const workLessons = [
           ],
           [
             "bringing the work in-house",
-            "검사를 사내로 가져오는 것이"
+            "그 업무를 사내로 가져오는 것이"
           ],
           [
             "looks considerably cheaper.",
@@ -595,15 +595,15 @@ const workLessons = [
         "chunks": [
           [
             "That estimate leaves out",
-            "그 견적에는 빠져 있습니다"
+            "그 견적은 포함하지 않습니다"
           ],
           [
             "the cost of maintaining the equipment",
-            "장비 유지 비용과"
+            "장비 유지 비용을"
           ],
           [
             "and training two additional technicians.",
-            "기술자 두 명을 추가 교육하는 비용이"
+            "그리고 기술자 두 명을 추가로 교육하는 비용을"
           ]
         ],
         "speaker": "A",
@@ -623,11 +623,11 @@ const workLessons = [
           ],
           [
             "we only save money",
-            "비용이 절감되는 건"
+            "우리가 비용을 절감하는 것은 오직"
           ],
           [
             "above five hundred units a month.",
-            "월 500개를 넘을 때입니다"
+            "월 500개를 초과할 때"
           ]
         ],
         "speaker": "A",
@@ -643,15 +643,15 @@ const workLessons = [
         "chunks": [
           [
             "We're currently averaging four hundred units,",
-            "현재 평균은 400개입니다"
+            "현재 우리는 평균 400개입니다"
           ],
           [
             "and demand is unlikely to pick up",
-            "수요도 늘어날 가능성이 낮습니다"
+            "그리고 수요는 늘어날 가능성이 낮습니다"
           ],
           [
             "before the end of this quarter.",
-            "이번 분기가 끝나기 전에는"
+            "이번 분기가 끝나기 전에"
           ]
         ],
         "speaker": "A",
@@ -671,11 +671,11 @@ const workLessons = [
           ],
           [
             "to extend the contract for three months",
-            "계약을 3개월 연장하고"
+            "계약을 3개월 연장하는 데 대한"
           ],
           [
             "and postpone the equipment purchase.",
-            "장비 구매를 미루는 것에 대해"
+            "그리고 장비 구매를 미루는 데 대한"
           ]
         ],
         "speaker": "A",
@@ -701,7 +701,7 @@ const workLessons = [
         "chunks": [
           [
             "Let me bring you up to date",
-            "최신 상황을 말씀드리겠습니다"
+            "최신 상황을 알려 드리겠습니다"
           ],
           [
             "on preparations for the production launch.",
@@ -765,7 +765,7 @@ const workLessons = [
         "chunks": [
           [
             "Rather than wait for validation to finish,",
-            "검증이 끝나기를 기다리는 대신"
+            "검증이 끝나기를 기다리기보다는"
           ],
           [
             "we've started preparing the documentation",
@@ -789,11 +789,11 @@ const workLessons = [
         "chunks": [
           [
             "The only outstanding issue",
-            "유일하게 남은 문제는"
+            "유일하게 해결되지 않은 문제는"
           ],
           [
             "is whether the supplier can send us",
-            "공급사가 저희에게 보낼 수 있을지입니다"
+            "공급사가 저희에게 보낼 수 있는지입니다"
           ],
           [
             "the final results by Friday.",
@@ -813,7 +813,7 @@ const workLessons = [
         "chunks": [
           [
             "If we haven't received them by then,",
-            "그때까지 받지 못하면"
+            "그때까지 그것들을 받지 못하면"
           ],
           [
             "I'll notify the customer on Monday morning",
@@ -834,12 +834,57 @@ const workLessons = [
   }
 ]
 
+// Old local copies of shipped lessons keep their ranges and any user-edited meanings.
+const workLiteralFixes = new Map([
+  ["Could you get all thirty samples to us by Friday?", "Could you get all thirty samples", "전량 30개를 보내 주실 수 있나요", "샘플 30개 전부를 보내 주실 수 있나요"],
+  ["Could you get all thirty samples to us by Friday?", "to us by Friday?", "금요일까지 저희 쪽으로", "저희에게 금요일까지"],
+  ["We can ship twelve today, but the rest won't arrive until next Tuesday.", "We can ship twelve today,", "오늘 12개는 출하할 수 있지만", "오늘 12개는 출하할 수 있어요"],
+  ["We can ship twelve today, but the rest won't arrive until next Tuesday.", "but the rest won't arrive", "나머지는 도착하지 않아요", "하지만 나머지는 도착하지 않아요"],
+  ["We can ship twelve today, but the rest won't arrive until next Tuesday.", "until next Tuesday.", "다음 주 화요일이 되어야", "다음 주 화요일까지는"],
+  ["Would splitting the order cost us extra?", "Would splitting the order", "주문을 나눠서 받으면", "주문을 나누는 것이"],
+  ["Would splitting the order cost us extra?", "cost us extra?", "비용이 더 들까요", "저희에게 추가 비용을 발생시키나요"],
+  ["I'll send it over right away, provided those twelve arrive by Friday.", "I'll send it over right away,", "바로 보내 드릴게요", "그것을 바로 보내 드릴게요"],
+  ["Does the new resistor value apply to the boards we've already built?", "apply to the boards we've already built?", "이미 조립한 보드에도 적용되나요", "우리가 이미 조립한 보드에 적용되나요"],
+  ["So we're changing only the next prototype batch, is that right?", "So we're changing only the next prototype batch,", "그럼 다음 시제품 물량만 변경하는 거죠", "그러니까 우리는 다음 시제품 물량만 변경하는 거군요"],
+  ["Only on the first startup after the unit had been idle overnight.", "after the unit had been idle overnight.", "장비를 밤새 세워 둔 뒤", "장비가 밤새 가동되지 않은 뒤"],
+  ["Did it happen again once the unit warmed up?", "once the unit warmed up?", "장비가 따뜻해진 뒤에도", "장비가 예열된 후에"],
+  ["It ran fine all afternoon, so we still haven't pinned down the cause.", "It ran fine all afternoon,", "오후 내내 잘 작동했지만", "장비는 오후 내내 정상 작동했어요"],
+  ["I'll ask the night shift to save the logs before resetting anything.", "I'll ask the night shift", "야간조에 요청할게요", "야간조에 부탁할게요"],
+  ["The peak voltage dropped by twelve volts, but switching losses went up slightly.", "The peak voltage dropped by twelve volts,", "피크 전압은 12볼트 낮아졌지만", "피크 전압이 12볼트 낮아졌습니다"],
+  ["The peak voltage dropped by twelve volts, but switching losses went up slightly.", "but switching losses went up slightly.", "스위칭 손실은 조금 늘었습니다", "하지만 스위칭 손실은 조금 늘었습니다"],
+  ["We moved the probe, so we can't attribute the entire drop to the resistor change alone.", "so we can't attribute the entire drop", "그래서 감소분 전체의 원인을 돌릴 수 없습니다", "그래서 감소분 전체를 ~ 때문이라고 볼 수 없습니다"],
+  ["We moved the probe, so we can't attribute the entire drop to the resistor change alone.", "to the resistor change alone.", "저항 변경만으로는", "저항 변경에만"],
+  ["Before we settle on a value, we'll repeat both tests with the probe in exactly the same position.", "Before we settle on a value,", "저항값을 확정하기 전에", "값을 확정하기 전에"],
+  ["I'd like to explain why we're still paying an outside lab to inspect our parts.", "I'd like to explain", "설명드리겠습니다", "설명드리고 싶습니다"],
+  ["I'd like to explain why we're still paying an outside lab to inspect our parts.", "to inspect our parts.", "부품 검사를 위해", "우리 부품을 검사하도록"],
+  ["At first glance, bringing the work in-house looks considerably cheaper.", "bringing the work in-house", "검사를 사내로 가져오는 것이", "그 업무를 사내로 가져오는 것이"],
+  ["That estimate leaves out the cost of maintaining the equipment and training two additional technicians.", "That estimate leaves out", "그 견적에는 빠져 있습니다", "그 견적은 포함하지 않습니다"],
+  ["That estimate leaves out the cost of maintaining the equipment and training two additional technicians.", "the cost of maintaining the equipment", "장비 유지 비용과", "장비 유지 비용을"],
+  ["That estimate leaves out the cost of maintaining the equipment and training two additional technicians.", "and training two additional technicians.", "기술자 두 명을 추가 교육하는 비용이", "그리고 기술자 두 명을 추가로 교육하는 비용을"],
+  ["Once we factor those costs in, we only save money above five hundred units a month.", "we only save money", "비용이 절감되는 건", "우리가 비용을 절감하는 것은 오직"],
+  ["Once we factor those costs in, we only save money above five hundred units a month.", "above five hundred units a month.", "월 500개를 넘을 때입니다", "월 500개를 초과할 때"],
+  ["We're currently averaging four hundred units, and demand is unlikely to pick up before the end of this quarter.", "We're currently averaging four hundred units,", "현재 평균은 400개입니다", "현재 우리는 평균 400개입니다"],
+  ["We're currently averaging four hundred units, and demand is unlikely to pick up before the end of this quarter.", "and demand is unlikely to pick up", "수요도 늘어날 가능성이 낮습니다", "그리고 수요는 늘어날 가능성이 낮습니다"],
+  ["We're currently averaging four hundred units, and demand is unlikely to pick up before the end of this quarter.", "before the end of this quarter.", "이번 분기가 끝나기 전에는", "이번 분기가 끝나기 전에"],
+  ["I'm asking for approval to extend the contract for three months and postpone the equipment purchase.", "to extend the contract for three months", "계약을 3개월 연장하고", "계약을 3개월 연장하는 데 대한"],
+  ["I'm asking for approval to extend the contract for three months and postpone the equipment purchase.", "and postpone the equipment purchase.", "장비 구매를 미루는 것에 대해", "그리고 장비 구매를 미루는 데 대한"],
+  ["Let me bring you up to date on preparations for the production launch.", "Let me bring you up to date", "최신 상황을 말씀드리겠습니다", "최신 상황을 알려 드리겠습니다"],
+  ["Rather than wait for validation to finish, we've started preparing the documentation in parallel with the tests.", "Rather than wait for validation to finish,", "검증이 끝나기를 기다리는 대신", "검증이 끝나기를 기다리기보다는"],
+  ["The only outstanding issue is whether the supplier can send us the final results by Friday.", "The only outstanding issue", "유일하게 남은 문제는", "유일하게 해결되지 않은 문제는"],
+  ["The only outstanding issue is whether the supplier can send us the final results by Friday.", "is whether the supplier can send us", "공급사가 저희에게 보낼 수 있을지입니다", "공급사가 저희에게 보낼 수 있는지입니다"],
+  ["If we haven't received them by then, I'll notify the customer on Monday morning and outline our contingency plan.", "If we haven't received them by then,", "그때까지 받지 못하면", "그때까지 그것들을 받지 못하면"]
+].map(([en,phrase,old,ko])=>[JSON.stringify([en,phrase,old]),ko]))
+function reviewedWorkParts(en,parts){
+  if(!Array.isArray(parts))return parts
+  return parts.map(([phrase,ko])=>[phrase,workLiteralFixes.get(JSON.stringify([en,phrase,ko]))??ko])
+}
+
 const practicalQuestions=new Map()
 const revisedChunks=new Map()
 function registerPractical(demo,raw){
   const qs=['회의를 언제로 옮기자는 건가요?','무엇을 언제 보내나요?','무엇을 예약했는지 확인하나요?','어디에 무엇을 맡겨야 하나요?','물품은 언제까지 도착할 예정인가요?','어떤 서류를 다시 확인해야 하나요?','막차 출발까지 몇 분 남았나요?','아직 무엇을 기다리나요?','어떤 설명을 부탁하나요?','시작 전에 무엇을 검토하나요?']
   const cuts=[[5,3],[6,2],[7],[5,4],[4,6],[7],[4,3],[7],[5,3],[5,3]]
-  const meanings=['회의를 옮길 수 있을까요|금요일 오전으로','수정된 일정을 보내 드릴게요|오늘 오후에','혹시 회의실 예약하신 분 있나요?','방문증을 맡겨 주세요|안내 데스크에','배송 물품은 도착할 예정입니다|이번 주 안에','청구서를 다시 한번 확인해 주시겠어요?','막차가 출발해요|20분 뒤에','아직 시험 결과를 기다리고 있어요.','차근차근 설명해 주시겠어요|새 절차를','변경 사항을 함께 검토해 봅시다|시작하기 전에']
+  const meanings=['우리가 회의를 옮길 수 있을까요|금요일 오전으로','수정된 일정을 당신에게 보내 드릴게요|오늘 오후에','회의실을 이미 예약한 사람이 있나요?','본인의 방문증을 맡겨 주세요|안내 데스크에','배송 물품은 도착할 것으로 예상됩니다|이번 주가 끝날 때까지','청구서를 다시 한번 확인해 주시겠어요?','막차가 출발해요|20분 뒤에','우리는 아직 시험 결과를 기다리고 있어요.','저에게 차근차근 설명해 주시겠어요|새 절차를','변경 사항을 함께 검토해 봅시다|시작하기 전에']
   demo.cards.forEach((l,i)=>{
     practicalQuestions.set(l.en,[qs[i],l.ko])
     const words=tokens(l)
@@ -848,16 +893,16 @@ function registerPractical(demo,raw){
     revisedChunks.set(l.en,parts)
   })
   const gloss=[
-    '그 불일치 사항들이 없었더라면|우리가 우연히 발견한|최종 시험 과정에서|우리는 그대로 출하를 진행했을 거예요|다시 생각해 보지도 않고',
-    '그가 뭘 믿고 그렇게 생각했는지 모르겠어|그러고도 무사히 넘어갈 수 있다고|막판에 발을 빼고도|특히 우리가 이미 굳이 수고를 들여|그 사람 일정에 맞춰 줬는데도',
-    '법무팀이 우리에게 회신만 해 준다면|금요일까지 검토 의견을 담아서|인쇄 마감은 여전히 맞출 수 있어요|그들이 최종안을 승인하지 않더라도|다음 주가 될 때까지는',
-    '너한테 부탁하는 건 아니야|집까지 쭉 데려다 달라고|그냥 물어보고 싶었어|역에 내려 줄 수 있을지|어차피 그쪽으로 가는 길이라면',
-    '저라면 신중할 것 같습니다|오버슈트 감소의 원인을|게이트 저항 변경으로 돌리는 데에는|프로브 위치도 변경했기 때문입니다|두 시험 사이에',
-    '내가 알게 되었을 때는|입주일을 미뤘다는 사실을|약 2주 정도|이미 집주인에게 통보한 상태였어|이사 나가겠다고',
-    '하버 스트리트역 너머로 가시는 승객은|센트럴역에서 내리셔야 합니다|하버 스트리트역까지 계속 타고 가는 대신|그리고 셔틀버스를 이용해 주세요|동쪽 출구 바로 밖에서',
-    '너에게 돈을 보내고 나서야|저녁값으로|비로소 깨달았어|네가 이미 총액에서 내 몫을 뺐다는 걸|내가 따로 계산했기 때문에',
-    '다시 신청할 필요는 없습니다|확인 메일을 아예 받지 못한 경우를 제외하면|환불금이 아직 반영되지 않았더라도|고객님의 계좌에',
-    '정말 같이 가고 싶긴 하지만|차라리 기다렸다가 확인하고 싶어|다음 주 근무 일정이 어떻게 되는지|지금 된다고 대답하고|결국 너와의 약속을 취소하게 되는 것보다는'
+    "그 불일치 사항들이 없었더라면|우리가 우연히 알아챈|최종 시험 단계에서|우리는 그대로 출하를 진행했을 거예요|다시 생각해 보지도 않고",
+    "무엇이 그를 그렇게 생각하게 했는지 모르겠어|그가 ~하고도 아무 탈 없이 넘어갈 수 있다고|막판에 발을 빼는 것|특히 우리가 이미 수고를 마다하지 않은 뒤에|그 사람 일정에 맞춰 주기 위해",
+    "법무팀이 우리에게 회신해 주기만 하면|그들의 검토 의견을 담아 금요일까지|우리는 여전히 인쇄 마감일을 맞출 수 있어요|그들이 최종안을 승인하지 않더라도|다음 주까지는",
+    "나는 너에게 부탁하는 게 아니야|나를 집까지 먼 길을 운전해 데려다 달라고|그냥 궁금했어|네가 나를 역에 내려 줄 수 있을지|어차피 네가 그쪽으로 가는 길이라면",
+    "저라면 ~에 신중할 거예요|오버슈트 감소의 원인을 돌리는 것|게이트 저항 변경으로|우리도 프로브 위치를 바꿨기 때문에|두 시험 사이에",
+    "내가 알게 되었을 때쯤에는|그들이 입주일을 미뤘다는 것을|약 2주만큼|이미 집주인에게 통보한 상태였어|내가 이사 나갈 거라고",
+    "하버 스트리트역 너머로 가시는 승객은|센트럴역에서 내리셔야 합니다|하버 스트리트역까지 계속 타고 있기보다는|그리고 셔틀버스를 타셔야 합니다|동쪽 출구 바로 밖에서",
+    "너에게 돈을 보내고 나서야|저녁 식사값으로|깨달았어|네가 이미 총액에서 내 몫을 빼 놓았다는 걸|내가 따로 지불했기 때문에",
+    "또 다른 요청서를 제출할 필요는 없을 거예요|확인 메일을 한 번도 받지 못한 경우를 제외하면|환불금이 표시되지 않았더라도|고객님의 계좌에 아직",
+    "정말 같이 가고 싶은 마음은 있지만|차라리 기다렸다가 확인할래|다음 주 내 근무 일정이 어떻게 되는지|지금 된다고 대답하기보다는|그리고 결국 너와의 약속을 취소해야 하는 상황에 이르는 것"
   ]
   raw.forEach((x,i)=>{
     practicalQuestions.set(x[0],[x[5],x[6],x[7]])
