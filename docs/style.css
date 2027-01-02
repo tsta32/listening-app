@@ -960,3 +960,13 @@ dialog {border-color:#345775}
 #studyHistory .historyListen{background:#82bcff;color:#071e37;min-height:68px;width:100%;margin:12px 0;font-size:21px;font-weight:800}
 .historyNav{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
 .historyNav button{min-height:48px;white-space:normal}
+
+/* Graded question tools: translation directly above vocabulary, AI at left. */
+#paper #chunkQuizKo{min-height:48px;font-size:16px;font-weight:750}
+.chunkResultKoSlot{display:flex;justify-content:flex-end;margin:10px 0 6px}
+.chunkResultKoSlot:empty{display:none}
+#paper .chunkResultKoSlot #chunkQuizKo{width:calc((100% - 8px)/2);min-width:0;padding:10px 5px}
+.chunkResultActions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:0 0 10px}
+#paper .chunkResultActions button{width:100%;min-width:0;min-height:54px;padding:12px 5px;font-size:16px;font-weight:800;white-space:normal}
+#paper .chunkResultActions [data-row-ask]{background:#a8bdf0;color:#172b50}
+#paper .chunkResultActions [data-terms]{background:#60dcc3;color:#103c37}
