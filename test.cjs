@@ -560,7 +560,7 @@ const { chromium } = require('playwright'),
     await e.check('#vocabExcludeKnown')
     await e.waitForFunction(async()=> (await io('state')).vocabRound.excludeKnown)
     await e.click('#vocabRestart')
-    await e.waitForFunction(()=>state.vocabRound.restricted&&state.notes.every(n=>n.remembered===undefined)&&document.querySelectorAll('.vocabCard').length===1)
+    await e.waitForFunction(()=>state.vocabRound.restricted&&state.notes.every(n=>n.remembered===undefined)&&document.querySelectorAll('.vocabCard').length===1&&document.querySelector('.vocabStatus').dataset.recall==='new'&&document.querySelector('.vocabFace').getAttribute('aria-pressed')==='false')
     assert.equal(await e.locator('.vocabCard').getAttribute('data-note-key'),firstKey)
     assert.equal(await e.locator('.vocabFace').getAttribute('aria-pressed'),'false')
     assert(await e.isChecked('#vocabExcludeKnown'))
