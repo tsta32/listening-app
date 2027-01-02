@@ -971,3 +971,16 @@ dialog {border-color:#345775}
 #paper .chunkResultActions button{width:100%;min-width:0;min-height:54px;padding:12px 5px;font-size:16px;font-weight:800;white-space:normal}
 #paper .chunkResultActions [data-row-ask]{background:#a8bdf0;color:#172b50}
 #paper .chunkResultActions [data-terms]{background:#60dcc3;color:#103c37}
+
+/* Answered questions: jump directly to a result without leaving the test. */
+#answeredStudyList,#historyList{width:100%;min-height:46px;margin:8px 0 12px;font-weight:800}
+#answeredStudyEntries{display:grid;gap:10px;margin-top:12px}
+#question .answeredStudyEntry{width:100%;text-align:left;min-height:72px;padding:12px;white-space:normal;border:1px solid #3a566c;display:grid;gap:7px}
+#question .answeredStudyEntry[data-verdict=correct]{border-left:4px solid #92efbe}
+#question .answeredStudyEntry[data-verdict=wrong]{border-left:4px solid #ffa69f}
+.answeredStudyHeading{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px}
+.answeredStudyResults{display:flex;flex-wrap:wrap;gap:6px;font-size:13px}
+.answeredStudyResults span{border-radius:6px;padding:5px 8px;background:#263e52;color:#bed3e6}
+.answeredStudyResults [data-result=correct]{background:#244d3e;color:#a9f5c8}
+.answeredStudyResults [data-result=wrong]{background:#542e35;color:#ffb6b0}
+.answeredStudyPreview{font-size:15px;line-height:1.5;overflow-wrap:anywhere;color:#dbe9f5}
