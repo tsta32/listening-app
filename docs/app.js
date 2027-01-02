@@ -1511,7 +1511,7 @@ function voicePhase(phase,label){
   clearInterval(voiceClock)
   const mic=$('mic')
   if(!mic)return
-  const row=document.querySelector('.activeChunkQuiz [data-row-mic]')
+  const row=document.querySelector('#chunkBottomActions .activeChunkControl [data-row-mic]')
   const started=Date.now()
   function paint(){
     const seconds=Math.min(20,Math.floor((Date.now()-started)/1000))
@@ -1520,7 +1520,7 @@ function voicePhase(phase,label){
       b.dataset.phase=phase
       b.textContent=phase==='recording'?'● 녹음 중 '+seconds+'초 · 종료':label
       b.setAttribute('aria-label',b.textContent)
-      if(b===row)b.disabled=phase==='waiting'||phase==='processing'||!!b.closest('[data-verdict]')
+      if(b===row)b.disabled=phase==='waiting'||phase==='processing'||b.hidden
     }
   }
   paint()
@@ -2128,6 +2128,7 @@ function renderChunkQuiz(group, count, due, fav) {
   <fieldset id="voiceOptions" class="info" style="border:none;padding:0;min-width:0"><input hidden type="password" autocomplete="off" id="voiceCode" placeholder="메모리앱 음성 전용 키"></fieldset>
   <textarea id="answer" hidden></textarea><button id="grade" hidden>채점</button><div id="take"></div></details>
   <button class="blue chunkListenBottom" id="listen">${singleUnit?'▶ 구절 듣기':'▶ 문장 듣기'}</button>
+  <div id="chunkBottomActions"></div>
   <button class="blue" id="nextChunkSentence" disabled>다음 문장</button>`
   if(session)$('nextChunkSentence').textContent=q+1===count?'완료':singleUnit?'다음 구절':'다음 문장'
   const rows = group.parts.map((m,i) => {
@@ -2142,14 +2143,20 @@ function renderChunkQuiz(group, count, due, fav) {
       </div>
       <div class="english chunkQuizWords">${clozePrompt({en:expected},[{start:0,end:words.length-1}])}</div>
       <p class="chunkQuizMeaning" hidden>${esc(reviewMeaning(m))}</p>
-      <div class="chunkQuizFoot"><span data-row-status class="info">구간 준비 중…</span><button data-row-mic aria-label="${i+1}번째 줄 말하기" disabled>말하기</button><button class="blue" data-row-submit disabled>제출</button></div>
+      <div class="chunkQuizFoot"><span data-row-status class="info">구간 준비 중…</span></div>
       <div data-row-result hidden></div>`
     $('chunkRows').append(box)
-    return {m,i,expected,words,box,fields:[...box.querySelectorAll('.part')],ready:false,unavailable:false,graded:false,attempt:null,busy:false}
+    const controls=document.createElement('div')
+    controls.className='chunkBottomControl'
+    controls.dataset.actionRow=String(i)
+    controls.hidden=true
+    controls.innerHTML='<button data-row-mic aria-label="'+(i+1)+'번째 줄 말하기" disabled>말하기</button><button class="blue" data-row-submit aria-label="'+(i+1)+'번째 줄 제출" disabled>제출</button>'
+    $('chunkBottomActions').append(controls)
+    return {m,i,expected,words,box,controls,fields:[...box.querySelectorAll('.part')],ready:false,unavailable:false,graded:false,attempt:null,busy:false}
   })
   const live = () => $('paper') === paper && page === 2
   let active = rows[0]
-  function button(row,selector) { return row.box.querySelector(selector) }
+  function button(row,selector) { return row.box.querySelector(selector)||row.controls.querySelector(selector) }
   function status(row,value) { button(row,'[data-row-status]').textContent = value }
   function showMeaning() {
     on('chunkQuizKo',chunkQuizTranslation)
@@ -2169,7 +2176,12 @@ function renderChunkQuiz(group, count, due, fav) {
       $('answer').value = ''
     }
     active = row
-    for (const r of rows) r.box.classList.toggle('activeChunkQuiz',r===row)
+    for (const r of rows){
+      r.box.classList.toggle('activeChunkQuiz',r===row)
+      r.controls.classList.toggle('activeChunkControl',r===row)
+      r.controls.hidden=r!==row||!!r.attempt
+    }
+    $('chunkBottomActions').hidden=!!row.attempt
     $('chunkVoiceTarget').textContent = (row.i+1)+'번째 줄 말하기'
     $('mic').disabled = !!row.attempt || !row.ready
   }
@@ -2226,6 +2238,8 @@ function renderChunkQuiz(group, count, due, fav) {
     row.attempt = chunkAttempt(row.m)
     button(row,'[data-row-submit]').hidden = true
     button(row,'[data-row-mic]').hidden = true
+    row.controls.hidden=true
+    if(row===active)$('chunkBottomActions').hidden=true
     row.wordClasses=row.words.map((w,i)=>(voiceAnswer?pass:matches[i])?'chunkWordRight':'chunkWordWrong')
     row.fields.forEach((f,i) => {
       const word = document.createElement('strong')
