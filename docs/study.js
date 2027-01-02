@@ -82,7 +82,6 @@ function studyHome(random=false) {
 }
 function beginStudy(groups,random=false,review=false){
   if(!groups.length)return
-  chunkQuizTranslation=false
   studySession={ids:groups.map(g=>review||random?chunkKey(g.parts[0]):g.parts[0].lid),index:0,random,byChunk:random,review,since:Date.now()}
   if(review)studySession.plan=groups
   studySpeed=1

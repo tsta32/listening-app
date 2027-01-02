@@ -2096,7 +2096,6 @@ async function prepareChunk(m) {
   m.b = b
 }
 // Direct-reading exercise: a sentence retains all its meaning units on screen.
-let chunkQuizTranslation = false
 function chunkGroups() {
   const groups = new Map()
   for (const part of chunkCards()) {
@@ -2139,6 +2138,7 @@ function chunkAttempt(m) {
   }
 }
 function renderChunkQuiz(group, count, due, fav) {
+  let chunkQuizTranslation = false
   const line = source(group.parts[0])
   const paper = $('paper')
   const session=studySession
