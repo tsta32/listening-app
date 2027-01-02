@@ -41,6 +41,25 @@ const { chromium } = require('playwright'),
     assert(await ev('allLines().length === 20 && allLines().every(l => chunksFor(l)?.length >= 1)'))
     assert(await ev('chunksFor(ten[3].lines[0]).length === 5'))
     assert(await ev("chunksFor(demos[0].lines[0]).length===2 && chunksFor(demos[0].lines[2]).length===1 && practicalQuestions.size===56"))
+    assert(await p.evaluate(()=> {
+      const line=ten[9].lines[0], parts=chunksFor(line)
+      const work=workLessons[0].lines[1], old=structuredClone(work)
+      old.chunks[0][1]='오늘 12개는 출하할 수 있지만'
+      old.chunks[1][1]='나머지는 도착하지 않아요'
+      old.chunks[2][1]='다음 주 화요일이 되어야'
+      const corrected=chunksFor(old)
+      const custom=structuredClone(old);custom.chunks[0][1]='내가 작성한 뜻'
+      const all=[...demos.flatMap(p=>p.lines),...ten.flatMap(p=>p.lines),...workLessons.flatMap(p=>p.lines)]
+      const m={line,pid:ten[9].id,lid:line.id,start:parts.slice(0,3).reduce((n,[en])=>n+en.split(' ').length,0)}
+      m.end=m.start+3
+      return all.length===56 && all.every(l=>validChunks(l.en,chunksFor(l))) &&
+        [...builtInChunks].every(([en,p])=>validChunks(en,p)) &&
+        parts[3][1]==='지금 된다고 대답하기보다는' &&
+        !parts[4][1].includes('보다는') && reviewMeaning(m)===parts[3][1] &&
+        JSON.stringify(corrected)===JSON.stringify(work.chunks) &&
+        old.chunks[0][1]==='오늘 12개는 출하할 수 있지만' &&
+        chunksFor(custom)[0][1]==='내가 작성한 뜻'
+    }))
     // Simulate an existing installation with saved legacy ranges.
     await ev("state.stars.push('chunk:demo0:0:2','chunk:demo1:0:2');save()")
     await click('#chunks')
