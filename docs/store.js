@@ -14,6 +14,8 @@ const hz = 24000,
       .replace(/[’‘]/g, "'")
       .replace(/[^a-z0-9']+/g, ' ')
       .trim()
+// Only grading ignores punctuation; content identity and import matching use norm.
+const gradeNorm = s => norm(s.replace(/[\p{P}ʼ]/gu, ''))
 let db, state, demos, ten, notice
 function toast(s) {
   clearTimeout(notice)

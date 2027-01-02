@@ -2218,10 +2218,10 @@ function renderChunkQuiz(group, count, due, fav) {
     row.voiceAnswer=voiceAnswer
     if (!voiceAnswer && recordingController) cancelVoice()
     const answer = voiceAnswer ? transcript.trim() : values.map(v=>v||'—').join(' ')
-    const hasAnswer = voiceAnswer ? !!norm(answer) : values.some(Boolean)
+    const hasAnswer = voiceAnswer ? !!gradeNorm(answer) : values.some(Boolean)
     const manualRecording = !hasAnswer && row===active && !!recordingURL
-    const matches = row.words.map((word,i)=>norm(word) === norm(values[i]))
-    const pass = voiceAnswer ? !!norm(answer) && norm(answer)===norm(row.expected) : matches.every(Boolean)
+    const matches = row.words.map((word,i)=>gradeNorm(word) === gradeNorm(values[i]))
+    const pass = voiceAnswer ? !!gradeNorm(answer) && gradeNorm(answer)===gradeNorm(row.expected) : matches.every(Boolean)
     row.attempt = chunkAttempt(row.m)
     button(row,'[data-row-submit]').hidden = true
     button(row,'[data-row-mic]').hidden = true
@@ -2498,10 +2498,10 @@ function quiz() {
         ? values.map((v) => v || '—').join(' ')
         : ''
       : $('answer').value.trim()
-    const matches = answers.map((word, i) => norm(word) === norm(values[i]))
+    const matches = answers.map((word, i) => gradeNorm(word) === gradeNorm(values[i]))
     const pass = typed
       ? matches.every(Boolean)
-      : !!norm(answer) && norm(answer) === norm(expected)
+      : !!gradeNorm(answer) && gradeNorm(answer) === gradeNorm(expected)
     if (cloze) {
       fields.forEach((f, i) => {
         const key = document.createElement('strong')
