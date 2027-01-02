@@ -914,3 +914,7 @@ dialog {border-color:#345775}
 .vocabExplanation{margin-top:10px;border-top:1px solid #28445a;padding-top:8px;color:#9bb3ca;font-size:14px}
 .vocabExplanation summary{min-height:30px;cursor:pointer}
 .vocabExplanation p{font-size:14px;line-height:1.6}
+
+/* Primary listening and grading actions are deliberately distinct from next. */
+#paper .chunkListenBottom{background:#82bcff;color:#071e37;min-height:68px;padding:17px 12px;font-size:21px;font-weight:800}
+#paper .chunkQuizFoot [data-row-submit]{background:#ffb464;color:#2d1b0a;min-height:55px;min-width:96px;padding:12px 18px;font-size:18px;font-weight:800;flex-shrink:0}
