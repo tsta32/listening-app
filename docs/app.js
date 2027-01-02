@@ -2096,7 +2096,6 @@ async function prepareChunk(m) {
   m.b = b
 }
 // Direct-reading exercise: a sentence retains all its meaning units on screen.
-let chunkQuizTranslation = false
 function chunkGroups() {
   const groups = new Map()
   for (const part of chunkCards()) {
@@ -2139,6 +2138,7 @@ function chunkAttempt(m) {
   }
 }
 function renderChunkQuiz(group, count, due, fav) {
+  let chunkQuizTranslation = false
   const line = source(group.parts[0])
   const paper = $('paper')
   const session=studySession
@@ -2156,7 +2156,7 @@ function renderChunkQuiz(group, count, due, fav) {
   <textarea id="answer" hidden></textarea><button id="grade" hidden>채점</button><div id="take"></div></details>
   <button class="blue chunkListenBottom" id="listen">${singleUnit?'▶ 구절 듣기':'▶ 문장 듣기'}</button>
   <div id="chunkBottomActions"></div>
-  <button class="blue" id="nextChunkSentence" disabled>다음 문장</button>`
+  <button class="blue" id="nextChunkSentence" disabled>다음 문장</button>${session?.history.size?'<button id="previousChunkSentence">‹ 이전 문제</button>':''}`
   if(session)$('nextChunkSentence').textContent=q+1===count?'완료':singleUnit?'다음 구절':'다음 문장'
   const rows = group.parts.map((m,i) => {
     const expected = excerpt(m)
@@ -2343,12 +2343,24 @@ function renderChunkQuiz(group, count, due, fav) {
   click('mic',startMic)
   click('nextChunkSentence',()=>{
     if (!rows.every(r=>r.graded||r.unavailable)) return
-    if(session){session.index++;return showStudy()}
+    if(session){
+      const savedRows=rows.map(row=>{
+        const words=button(row,'.chunkQuizWords').cloneNode(true)
+        if(!row.graded)words.replaceChildren()
+        for(const word of words.querySelectorAll('button')){
+          const span=document.createElement('span');span.className=word.className;span.textContent=word.textContent;word.replaceWith(span)
+        }
+        return {words,verdict:row.box.dataset.verdict,status:button(row,'[data-row-status]').textContent,answer:row.box.querySelector('.chunkYourAnswer')?.textContent,meaning:reviewMeaning(row.m)}
+      })
+      session.history.set(session.index,{rows:savedRows,singleUnit,audio:singleUnit?rows[0].m:whole,playable:singleUnit?rows[0].ready:rows.some(row=>row.ready)})
+      session.index++;return showStudy()
+    }
     if (filterMode==='all' || (filterMode==='stars' && group.parts.some(fav)) ||
         (filterMode==='due' && group.parts.some(due))) q++
     quiz()
     window.scrollTo(0,0)
   })
+  if($('previousChunkSentence'))click('previousChunkSentence',()=>showStudyHistory([...session.history.keys()].at(-1)))
   for (const row of rows) {
     const m=row.m
     const listenButton=button(row,'[data-row-listen]')

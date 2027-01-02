@@ -951,3 +951,12 @@ dialog {border-color:#345775}
 #vocabOmittedList p{margin:6px 0;color:#dbe9f5;overflow-wrap:anywhere}
 #vocabIncludeAll{margin-top:9px;min-height:44px}
 #vocabUnavailable{color:#ffc387}
+
+/* Current test: inspect graded questions without resetting inputs or grading twice. */
+#previousChunkSentence{width:100%;min-height:48px;margin-top:8px}
+#studyHistory .chunkQuizWords{margin:8px 0;color:var(--unit-color);line-height:1.75;overflow-wrap:anywhere}
+#studyHistory .historyStatus{font-weight:800;color:#92efbe}
+#studyHistory [data-verdict=wrong] .historyStatus{color:#ffa69f}
+#studyHistory .historyListen{background:#82bcff;color:#071e37;min-height:68px;width:100%;margin:12px 0;font-size:21px;font-weight:800}
+.historyNav{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.historyNav button{min-height:48px;white-space:normal}
