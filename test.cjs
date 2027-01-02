@@ -722,7 +722,7 @@ const { chromium } = require('playwright'),
     assert(await f.isVisible('#weaknessHistory details:first-child .weaknessAnswer'))
     await f.evaluate(id=>reviewHome(3,0,id),correctId)
     await f.waitForFunction(ids=>ids.every(id=>reviewItems.some(m=>m.id===id)),[slowId,correctId])
-    await f.waitForSelector('#reviewMarks [data-mark=meaning][aria-pressed=true]')
+    await f.waitForFunction(id=>currentMark?.id===id&&!$('reviewPlay').disabled&&$('reviewMarks').querySelector('[data-mark=meaning][aria-pressed=true]')&&$('reviewScript').querySelector('[data-task=dismiss-wrong]').hidden,correctId)
     assert(await f.isHidden('[data-task=dismiss-wrong]'))
     await f.click('#reviewMarks [data-clear=meaning]')
     await f.waitForFunction(id=>!state.stats[id].translationBlocked&&state.stats[id].lastResult,correctId)
