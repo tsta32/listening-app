@@ -1775,6 +1775,7 @@ function askLoop(m,context=true,term='',note=null) {
       s.questions = [{ q: question, a, ...(!context?{selection:promptSource}:{}) }, ...(s.questions || [])].slice(0, 20)
       if(note){
         const copy=document.createElement('button')
+        copy.className='askMemoAdd'
         copy.textContent='분석을 어휘복습 메모에 추가'
         copy.onclick=async()=>{
           if(note.memo.length+a.length+2>4000)return toast('메모 길이 제한을 초과해요.')

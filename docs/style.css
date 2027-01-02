@@ -984,3 +984,6 @@ dialog {border-color:#345775}
 .answeredStudyResults [data-result=correct]{background:#244d3e;color:#a9f5c8}
 .answeredStudyResults [data-result=wrong]{background:#542e35;color:#ffb6b0}
 .answeredStudyPreview{font-size:15px;line-height:1.5;overflow-wrap:anywhere;color:#dbe9f5}
+
+/* AI answer awaiting a manual vocabulary memo save. */
+button.askMemoAdd:not(:disabled){background:#ffe100;color:#241e00;font-weight:800}
