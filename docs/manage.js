@@ -1113,7 +1113,7 @@ if ('serviceWorker' in navigator)
   navigator.serviceWorker
     .register('./sw.js')
     .then(() => navigator.serviceWorker.ready)
-    .then(() => ($('offline').textContent = '오프라인 준비 완료 · v1.6 (047)'))
+    .then(() => ($('offline').textContent = '오프라인 준비 완료 · v1.6 (048)'))
     .catch(
       () =>
         ($('offline').textContent =
