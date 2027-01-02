@@ -993,3 +993,6 @@ button.askMemoAdd:not(:disabled){background:#ffe100;color:#241e00;font-weight:80
 .meaningOfferActions{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .meaningOfferActions button{min-height:48px}
 .meaningOfferActions [data-meaning-confirm]{background:#bda0f7;color:#231d35;font-weight:800}
+
+#vocabViews{grid-template-columns:repeat(2,minmax(0,1fr))}
+#termDelete{margin-top:12px;min-height:44px}

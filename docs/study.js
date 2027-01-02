@@ -629,7 +629,7 @@ async function generateVocabMeanings(entries,button,refresh){
 }
 function notebook(){
   const body=$('reviewBody')
-  body.innerHTML='<input type="search" id="studySearch" placeholder="표현·뜻·메모 검색"><div id="vocabTypes" class="studyTabs">'+['전체','단어','숙어'].map(t=>'<button>'+t+'</button>').join('')+'</div><div id="vocabViews" class="studyTabs"><button id="vocabActive">복습 카드</button><button id="vocabKnown">기억남</button><button id="vocabHidden">숨긴 카드</button></div><div class="vocabOptions"><button id="vocabShuffle">↻ 랜덤으로 섞기</button></div><div class="vocabProgress"><span id="vocabInventory"></span><div id="vocabOmitted" hidden><details><summary id="vocabOmittedSummary"></summary><div id="vocabOmittedList"></div></details><button id="vocabIncludeAll" class="wideStudy">제외 카드 모두 다시 포함</button></div><small id="vocabUnavailable" hidden></small><span id="vocabProgress"></span><label><input id="vocabExcludeKnown" type="checkbox"> 전회차 기억남 카드 제외</label><button id="vocabRestart" class="blue wideStudy" hidden>테스트 재실행</button><small id="vocabRestartHint" hidden>기억안남 카드가 없어요. 제외 옵션을 끄면 전체 카드를 다시 시험할 수 있어요.</small></div><div id="vocabMissing"></div><div id="noteList"></div>'
+  body.innerHTML='<input type="search" id="studySearch" placeholder="표현·뜻·메모 검색"><div id="vocabTypes" class="studyTabs">'+['전체','단어','숙어'].map(t=>'<button>'+t+'</button>').join('')+'</div><div id="vocabViews" class="studyTabs"><button id="vocabActive">복습 카드</button><button id="vocabKnown">기억남</button><button id="vocabHidden">숨긴 카드</button><button id="vocabUnregistered">뜻 미등록</button></div><div class="vocabOptions"><button id="vocabShuffle">↻ 랜덤으로 섞기</button></div><div class="vocabProgress"><span id="vocabInventory"></span><div id="vocabOmitted" hidden><details><summary id="vocabOmittedSummary"></summary><div id="vocabOmittedList"></div></details><button id="vocabIncludeAll" class="wideStudy">제외 카드 모두 다시 포함</button></div><small id="vocabUnavailable" hidden></small><span id="vocabProgress"></span><label><input id="vocabExcludeKnown" type="checkbox"> 전회차 기억남 카드 제외</label><button id="vocabRestart" class="blue wideStudy" hidden>테스트 재실행</button><small id="vocabRestartHint" hidden>기억안남 카드가 없어요. 제외 옵션을 끄면 전체 카드를 다시 시험할 수 있어요.</small></div><div id="vocabMissing"></div><div id="noteList"></div>'
   const initial=vocabEntries()
   let round=vocabRoundFor(initial),view='active',flipped=new Set(initial.filter(({n})=>n.remembered===false).map(x=>x.key)),expanded=new Set(),pending=false
   const buttons=[...$('vocabTypes').children]
@@ -666,8 +666,9 @@ function notebook(){
     }))
     $('vocabUnavailable').hidden=!unavailable
     $('vocabUnavailable').textContent='원문 연결 안 된 카드 '+unavailable+'개 · 저장 기록은 유지 중'
+    const missing=all.filter(({n,m})=>!noteMeaning(n,m))
     const complete=!unanswered.length&&(active.length>0||(round.restricted&&all.some(x=>!x.n.vocabHidden)))
-    for(const [id,name,count,label] of [['vocabActive','active',unanswered.length+missed.length,'복습 카드'],['vocabKnown','known',known.length,'기억남'],['vocabHidden','hidden',hidden.length,'숨긴 카드']]){
+    for(const [id,name,count,label] of [['vocabActive','active',unanswered.length+missed.length,'복습 카드'],['vocabKnown','known',known.length,'기억남'],['vocabHidden','hidden',hidden.length,'숨긴 카드'],['vocabUnregistered','missing',missing.length,'뜻 미등록']]){
       $(id).classList.toggle('on',view===name);$(id).textContent=label+' '+count
     }
     $('vocabShuffle').hidden=view!=='active'
@@ -677,8 +678,7 @@ function notebook(){
     $('vocabRestart').disabled=round.excludeKnown&&!missed.length
     $('vocabRestartHint').hidden=!(complete&&round.excludeKnown&&!missed.length)
     const host=$('noteList');host.replaceChildren()
-    const entries=view==='hidden'?hidden:view==='known'?known:[...unanswered,...missed]
-    const missing=all.filter(({n,m})=>!noteMeaning(n,m))
+    const entries=view==='missing'?missing:view==='hidden'?hidden:view==='known'?known:[...unanswered,...missed]
     $('vocabMissing').replaceChildren()
     if(missing.length){
       const make=document.createElement('button');make.textContent='미등록 뜻 생성 · '+missing.length+'개';make.className='wideStudy';make.disabled=asking
@@ -694,7 +694,7 @@ function notebook(){
       face.setAttribute('aria-label',flipped.has(key)?'영어 보기':'뜻 보기')
       face.setAttribute('aria-pressed',String(flipped.has(key)))
       face.onclick=()=>{if(flipped.has(key))flipped.delete(key);else flipped.add(key);face.textContent=flipped.has(key)?meaning||'뜻 미등록':term;face.setAttribute('aria-label',flipped.has(key)?'영어 보기':'뜻 보기');face.setAttribute('aria-pressed',String(flipped.has(key)))}
-      const actions=document.createElement('div');actions.className='vocabActions';actions.hidden=view==='hidden'
+      const actions=document.createElement('div');actions.className='vocabActions';actions.hidden=view==='hidden'||view==='missing'
       for(const [ok,label] of [[true,'기억남'],[false,'기억안남']]){
         const b=document.createElement('button');b.textContent=label;b.dataset.recall=ok?'yes':'no';b.setAttribute('aria-pressed',String(n.remembered===ok))
         b.onclick=async()=>{
@@ -707,13 +707,13 @@ function notebook(){
         }
         actions.append(b)
       }
-      const hide=document.createElement('button');hide.textContent=view==='hidden'?'숨기기 해제':'카드 숨기기'
+      const hide=document.createElement('button');hide.textContent=n.vocabHidden?'숨기기 해제':'카드 숨기기'
       hide.onclick=async()=>{if(await change(round,[[n,{vocabHidden:!n.vocabHidden}]])){flipped.delete(key);expanded.delete(key);draw()}}
       const details=document.createElement('details');details.className='vocabExplanation';details.open=expanded.has(key)
       const summary=document.createElement('summary');summary.textContent='AI 설명 · 상세'
       const explanation=document.createElement('p');explanation.textContent=[n.meaning!==meaning?n.meaning:'',n.memo].filter(Boolean).join('\n')||'저장된 설명이 없어요.'
       const controls=document.createElement('div');controls.className='row'
-      const edit=document.createElement('button');edit.textContent='편집';edit.onclick=()=>editNote(m,n,true)
+      const edit=document.createElement('button');edit.textContent='편집';edit.onclick=()=>editNote(m,n,true,[],()=>{round=state.vocabRound;draw()})
       const play=document.createElement('button');play.textContent='▶ 구절 듣기';play.onclick=()=>playNote(m,play)
       controls.append(edit,play);details.append(summary,explanation,controls)
       details.ontoggle=()=>{if(details.open)expanded.add(key);else expanded.delete(key)}
@@ -728,7 +728,7 @@ function notebook(){
     let i=0
     if(await change({...round,order:round.order.map(k=>replace.has(k)?shuffledKeys[i++]:k)}))draw()
   })
-  for(const [id,name] of [['vocabActive','active'],['vocabKnown','known'],['vocabHidden','hidden']])click(id,()=>{view=name;draw()})
+  for(const [id,name] of [['vocabActive','active'],['vocabKnown','known'],['vocabHidden','hidden'],['vocabUnregistered','missing']])click(id,()=>{view=name;draw()})
   click('vocabIncludeAll',async()=>{
     const keys=new Set(round.order),all=vocabEntries()
     const omitted=all.filter(x=>!x.n.vocabHidden&&!keys.has(x.key))
@@ -754,10 +754,10 @@ function notebook(){
   buttons.forEach((b,i)=>b.onclick=async()=>{await change({...round,filter:i});draw()})
   $('studySearch').oninput=draw;draw()
 }
-function editNote(m,original,allowContext=false,initialIndices=[]){
+function editNote(m,original,allowContext=false,initialIndices=[],refresh=null){
   const words=tokens({en:excerpt(m)})
   let indices=original?.indices.slice()||initialIndices.slice(), existing
-  sheet('표현 정리','<div id="termWords">'+words.map(w=>'<button>'+esc(w)+'</button>').join(' ')+'</div><h2 id="termTitle"></h2><div class="row"><button id="termPlay">▶ 구절 듣기</button><button id="termDict">사전 검색 ↗</button><button id="termAI">AI 분석</button></div><label>뜻<textarea id="termMeaning" maxlength="2000" rows="2"></textarea></label><label>메모<textarea id="termMemo" maxlength="4000" rows="3"></textarea></label><div class="row"><button class="blue" id="termSave">어휘복습 저장</button><button id="termSend">Memory 전송</button></div><small id="termHint"></small>')
+  sheet('표현 정리','<div id="termWords">'+words.map(w=>'<button>'+esc(w)+'</button>').join(' ')+'</div><h2 id="termTitle"></h2><div class="row"><button id="termPlay">▶ 구절 듣기</button><button id="termDict">사전 검색 ↗</button><button id="termAI">AI 분석</button></div><label>뜻<textarea id="termMeaning" maxlength="2000" rows="2"></textarea></label><label>메모<textarea id="termMemo" maxlength="4000" rows="3"></textarea></label><div class="row"><button class="blue" id="termSave">어휘복습 저장</button><button id="termSend">Memory 전송</button></div><small id="termHint"></small><button id="termDelete" class="bad wideStudy" hidden>어휘 삭제</button>')
   const buttons=[...$('termWords').children]
   const term=()=>phraseOf(m,indices)
   const contiguous=()=>indices.every((j,i)=>!i||indices[i-1]+1===j)
@@ -767,6 +767,7 @@ function editNote(m,original,allowContext=false,initialIndices=[]){
     existing=state.notes?.find(n=>noteKey(n)===noteKey({...m,indices}))
     $('termMeaning').value=existing?.meaning||''
     $('termMemo').value=existing?.memo||''
+    $('termDelete').hidden=!existing
     for(const id of ['termSave','termAI','termDict'])$(id).disabled=!term()
     $('termSend').disabled=!term()||!contiguous()
     $('termHint').textContent=contiguous()?'사전 검색 시 선택한 표현이 네이버 영어사전에 전달돼요.':'떨어진 단어는 어휘복습에만 저장할 수 있어요.'
@@ -790,9 +791,26 @@ function editNote(m,original,allowContext=false,initialIndices=[]){
     state.notes=existing?old.map(x=>noteKey(x)===noteKey(n)?n:x):[...old,n]
     try{await save()}catch{state.notes=old;return}
     existing=n
-    if(page===1&&$('noteList'))notebook()
+    refreshNotes()
     return n
   }
+  function refreshNotes(){
+    if(page===1&&$('noteList')){if(refresh)refresh();else notebook()}
+  }
+  click('termDelete',async()=>{
+    if(!existing||asking)return
+    const key=noteKey(existing)
+    if(!confirm('“'+term()+'” 어휘 카드를 삭제할까요? 뜻·메모·기억 판정도 삭제됩니다. 원문과 시험 기록은 유지돼요.'))return
+    const before=state.notes,oldRound=state.vocabRound
+    if(!before?.some(n=>noteKey(n)===key))return
+    const button=$('termDelete'),locked=[...$('sheet').querySelectorAll('button:enabled,textarea:enabled')]
+    locked.forEach(b=>b.disabled=true)
+    state.notes=before.filter(n=>noteKey(n)!==key)
+    if(Array.isArray(oldRound?.order))state.vocabRound={...oldRound,order:oldRound.order.filter(k=>k!==key)}
+    try{await save()}catch{state.notes=before;state.vocabRound=oldRound;locked.forEach(b=>b.disabled=false);return}
+    if(button.isConnected)closeSheet()
+    refreshNotes();toast('어휘 카드를 삭제했어요.')
+  })
   click('termSave',async()=>{if(await persist()){closeSheet();toast('어휘복습에 저장했어요.')}})
   click('termAI',async()=>{
     const n=await persist()
