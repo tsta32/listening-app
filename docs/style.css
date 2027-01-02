@@ -987,3 +987,9 @@ dialog {border-color:#345775}
 
 /* AI answer awaiting a manual vocabulary memo save. */
 button.askMemoAdd:not(:disabled){background:#ffe100;color:#241e00;font-weight:800}
+
+.meaningOffer:not([hidden]){display:grid;gap:8px;border:1px solid #bda0f7;border-radius:12px;padding:12px;margin:8px 0;color:#d0baff}
+.meaningOffer [data-meaning-preview]{overflow-wrap:anywhere;font-weight:700}
+.meaningOfferActions{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.meaningOfferActions button{min-height:48px}
+.meaningOfferActions [data-meaning-confirm]{background:#bda0f7;color:#231d35;font-weight:800}

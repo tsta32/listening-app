@@ -2238,7 +2238,7 @@ function renderChunkQuiz(group, count, due, fav) {
       status(row,attemptLabel(ok))
       result.querySelector('[data-row-manual="true"]').hidden = ok
       result.querySelector('[data-row-manual="false"]').hidden = !ok
-      markControls(row.m,result.querySelector('[data-translation]'),button(row,'.chunkQuizWords'),row.wordClasses)
+      markControls(row.m,result.querySelector('[data-translation]'),button(row,'.chunkQuizWords'),row.wordClasses,()=>singleUnit||rows.every(r=>r.graded))
       progress()
       if(first&&active===row){
         const next=nextOpen(row)

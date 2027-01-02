@@ -471,12 +471,22 @@ function paintMarkedWords(m,host,mode,onWord,classes=[]){
     host.append(w)
   })
 }
-function markControls(m,box,wordsHost,classes=[]){
-  let mode=null,busy=false
+function markControls(m,box,wordsHost,classes=[],allowContext=()=>true){
+  let mode=null,busy=false,offer=false
   box.className='markControls'
-  box.innerHTML='<div class="markTools"><button data-mark="meaning">해석안됨</button><button data-clear="meaning" aria-label="해석 표시 지우기">×</button><button data-mark="sound">발음모름</button><button data-clear="sound" aria-label="발음 표시 지우기">×</button></div>'
+  box.innerHTML='<div class="markTools"><button data-mark="meaning">해석안됨</button><button data-clear="meaning" aria-label="해석 표시 지우기">×</button><button data-mark="sound">발음모름</button><button data-clear="sound" aria-label="발음 표시 지우기">×</button></div><div class="meaningOffer" data-meaning-offer hidden><strong>단어·구문 정리</strong><span data-meaning-preview></span><div class="meaningOfferActions"><button data-meaning-dismiss>나중에</button><button data-meaning-confirm>확인</button></div></div>'
+  const panel=box.querySelector('[data-meaning-offer]')
+  const confirmButton=box.querySelector('[data-meaning-confirm]')
+  const dismissButton=box.querySelector('[data-meaning-dismiss]')
+  const selected=()=>{
+    const indices=state.stats[m.id]?.translationWords
+    return indices?.length?indices.slice():tokens({en:excerpt(m)}).map((_,i)=>i)
+  }
   function render(){
     const s=state.stats[m.id]||{}
+    panel.hidden=!offer||!s.translationBlocked
+    if(!panel.hidden)box.querySelector('[data-meaning-preview]').textContent=phraseOf(m,selected())
+    confirmButton.disabled=dismissButton.disabled=busy
     for(const kind of Object.keys(markFields)){
       const b=box.querySelector('[data-mark="'+kind+'"]'),clear=box.querySelector('[data-clear="'+kind+'"]')
       b.setAttribute('aria-pressed',String(!!s[markFields[kind][0]]));b.classList.toggle('editing',mode===kind)
@@ -488,13 +498,15 @@ function markControls(m,box,wordsHost,classes=[]){
   async function update(kind,action,i){
     if(busy)return
     const s=state.stats[m.id]??={},[flag,words]=markFields[kind]
-    const before={...s},oldMode=mode
-    if(action==='clear'){delete s[flag];delete s[words];if(mode===kind)mode=null}
+    const before={...s},oldMode=mode,oldOffer=offer
+    if(action==='clear'){delete s[flag];delete s[words];if(mode===kind)mode=null;if(kind==='meaning')offer=false}
     else if(action==='word'){
       const next=new Set(s[words]||[]);if(next.has(i))next.delete(i);else next.add(i)
       s[flag]=true;s[words]=[...next].sort((a,b)=>a-b)
+      if(kind==='meaning')offer=true
     }else{
       mode=mode===kind?null:kind
+      offer=mode==='meaning'
       if(!s[flag])s[flag]=true
       else{render();return}
     }
@@ -502,7 +514,7 @@ function markControls(m,box,wordsHost,classes=[]){
     if(!s.translationBlocked&&!s.pronunciationBlocked)delete s.reviewMarkedAt
     busy=true;render()
     let saved=false
-    try{await save();saved=true}catch{state.stats[m.id]=before;mode=oldMode}
+    try{await save();saved=true}catch{state.stats[m.id]=before;mode=oldMode;offer=oldOffer}
     finally{busy=false;if(box.isConnected)render()}
     if(saved&&page===1&&box===$('reviewMarks')&&currentMark?.id===m.id)syncWrongPracticeAfterMark()
   }
@@ -510,6 +522,13 @@ function markControls(m,box,wordsHost,classes=[]){
     box.querySelector('[data-mark="'+kind+'"]').onclick=()=>update(kind,'mode')
     box.querySelector('[data-clear="'+kind+'"]').onclick=()=>update(kind,'clear')
   }
+  confirmButton.onclick=()=>{
+    if(busy||!offer||!state.stats[m.id]?.translationBlocked)return
+    const indices=selected()
+    offer=false;mode=null;render()
+    editNote(m,null,allowContext(),indices)
+  }
+  dismissButton.onclick=()=>{offer=false;render()}
   render()
 }
 function noteKey(n){return JSON.stringify([n.lid,n.start,n.end,n.indices])}
@@ -735,9 +754,9 @@ function notebook(){
   buttons.forEach((b,i)=>b.onclick=async()=>{await change({...round,filter:i});draw()})
   $('studySearch').oninput=draw;draw()
 }
-function editNote(m,original,allowContext=false){
+function editNote(m,original,allowContext=false,initialIndices=[]){
   const words=tokens({en:excerpt(m)})
-  let indices=original?.indices.slice()||[], existing
+  let indices=original?.indices.slice()||initialIndices.slice(), existing
   sheet('표현 정리','<div id="termWords">'+words.map(w=>'<button>'+esc(w)+'</button>').join(' ')+'</div><h2 id="termTitle"></h2><div class="row"><button id="termPlay">▶ 구절 듣기</button><button id="termDict">사전 검색 ↗</button><button id="termAI">AI 분석</button></div><label>뜻<textarea id="termMeaning" maxlength="2000" rows="2"></textarea></label><label>메모<textarea id="termMemo" maxlength="4000" rows="3"></textarea></label><div class="row"><button class="blue" id="termSave">어휘복습 저장</button><button id="termSend">Memory 전송</button></div><small id="termHint"></small>')
   const buttons=[...$('termWords').children]
   const term=()=>phraseOf(m,indices)
