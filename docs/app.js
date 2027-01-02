@@ -1193,8 +1193,9 @@ function reviewList() {
     if(!wrongPracticeActive){list.append(b);return}
     const item=document.createElement('div');item.className='wrongListEntry'
     item.append(b)
-    if(stats.wrongActive){
+    {
       const tags=document.createElement('div');tags.className='wrongTags'
+      if(stats.wrongActive){const tag=document.createElement('span');tag.className='wrongTag';tag.textContent='오답';tags.append(tag)}
       for(const [kind,title] of [[0,'해석안됨'],[1,'발음모름']]){
         if(wrongMatch(m,kind)){const tag=document.createElement('span');tag.className=kind===0?'meaningTag':'soundTag';tag.textContent=title;tags.append(tag)}
       }
@@ -1210,15 +1211,25 @@ function togglePicker(open) {
   if (open) reviewList()
 }
 function updateReviewHeading(m){
-  $('checkList').textContent = (wrongPracticeActive?(['해석안됨','발음모름','복습완료'][wrongReason]||'오답 목록')+' · ':'저장 구간 · ') + (m ? reviewItems.indexOf(m)+1 : 0) + '/' + reviewItems.length
-  $('reviewCategory').textContent = wrongPracticeActive?(['직역 집중 연습','청취 집중 연습','복습완료 구절'][wrongReason]||'오답 집중 연습'):'저장 구간'
+  $('checkList').textContent = (wrongPracticeActive?(['해석안됨','발음모름','복습완료'][wrongReason]||'복습리스트')+' · ':'저장 구간 · ') + (m ? reviewItems.indexOf(m)+1 : 0) + '/' + reviewItems.length
+  $('reviewCategory').textContent = wrongPracticeActive?(['직역 집중 연습','청취 집중 연습','복습완료 구절'][wrongReason]||'집중 복습'):'저장 구간'
  }
 function syncWrongPracticeAfterMark(){
-  if(!wrongPracticeActive||weaknessDetailMode)return
-  const items=practiceWrongCards(wrongReason),i=items.findIndex(m=>m.id===currentMark?.id)
+  if(!wrongPracticeActive)return
+  const items=weaknessDetailMode?weaknessCards(wrongReason,wrongReason>=0&&weaknessExclude):practiceWrongCards(wrongReason),i=items.findIndex(m=>m.id===currentMark?.id)
   if(i<0){review(!$('reviewPicker').hidden);return}
-  items[i]=currentMark;reviewItems=items;updateReviewHeading(currentMark)
+  items[i]=currentMark;reviewItems=items;updateReviewHeading(currentMark);updateReviewStatus(currentMark)
   if(!$('reviewPicker').hidden)reviewList()
+}
+function updateReviewStatus(m){
+  const stats=m&&state.stats[m.id]
+  const exclusion=$('reviewExclude')
+  exclusion.hidden=!wrongPracticeActive||!reviewCandidate(stats)
+  exclusion.textContent=stats?.reviewExcluded?'복습완료 해제':'복습완료'
+  if(wrongPracticeActive&&m){
+    $('reviewInfo').textContent=stats?.reviewExcluded?'복습완료':[stats?.wrongActive?'오답 · 복습리스트 등록':'',stats?.translationBlocked?'해석안됨':'',stats?.pronunciationBlocked?'발음모름':''].filter(Boolean).join(' · ')
+    $('reviewScript').querySelector('[data-task=dismiss-wrong]').hidden=!stats?.wrongActive
+  }
 }
 async function selectReview(m, autoplay = false) {
   stopReview()
@@ -1227,9 +1238,7 @@ async function selectReview(m, autoplay = false) {
   const version = reviewVersion
   $('reviewControls').hidden = $('reviewScript').hidden = !m
   updateReviewHeading(m)
-  const exclusion=$('reviewExclude')
-  exclusion.hidden=!m||!wrongPracticeActive||!state.stats[m.id]?.wrongActive
-  exclusion.textContent=m&&state.stats[m.id]?.reviewExcluded?'복습완료 해제':'복습완료'
+  updateReviewStatus(m)
   togglePicker(!m)
   if (!m) {
     $('reviewTitle').textContent = wrongPracticeActive?'해당하는 구절이 없어요.':'연습에서 A–B 구간을 저장하세요.'
@@ -1249,12 +1258,7 @@ async function selectReview(m, autoplay = false) {
   $('wrongFullText').textContent=wrongPracticeActive?source(m).en:''
   $('wrongFullKo').textContent=wrongPracticeActive?source(m).ko:''
   $('wrongContext').querySelector('details').open=false
-  if(wrongPracticeActive){
-    const stats=state.stats[m.id]
-    $('reviewInfo').textContent=stats.wrongActive?(stats.reviewExcluded?'복습완료':'오답 목록 등록'):''
-    $('reviewScript').querySelector('[data-task=dismiss-wrong]').hidden=!stats.wrongActive
-
-  }
+  if(wrongPracticeActive)updateReviewStatus(m)
   $('reviewScript').querySelector('[data-task=test]').hidden = wrongPracticeActive||m.start < 0
   $('reviewScript').querySelector('[data-task=remove]').hidden=wrongPracticeActive
   $('reviewScript').querySelector('[data-task=remove]').textContent = '구간 삭제'
@@ -1853,7 +1857,7 @@ async function record(grade, expected) {
   }
 }
 
-function studyLabel(s){return s?.wrongActive?'오답 목록 등록':s?.tested?'학습 완료':'미학습'}
+function studyLabel(s){return s?.wrongActive?'오답 · 복습리스트 등록':reviewCandidate(s)?'복습리스트 등록':s?.tested?'학습 완료':'미학습'}
 function recordAnswer(m,ok,time){
   const s=state.stats[m.id]??={}
   if(!s.tested)s.firstOK=ok
@@ -2129,7 +2133,7 @@ function chunkAttempt(m) {
       added = false
     }
     const current=state.stats[m.id]||{}
-    const retained=Object.fromEntries(['questions','translationBlocked','translationWords','pronunciationBlocked','highlightedWords'].filter(k=>current[k]!=null).map(k=>[k,current[k]]))
+    const retained=Object.fromEntries(['questions','translationBlocked','translationWords','pronunciationBlocked','highlightedWords','reviewMarkedAt'].filter(k=>current[k]!=null).map(k=>[k,current[k]]))
     if (baseline || Object.keys(retained).length)
       state.stats[m.id] = { ...(baseline || {}), ...retained }
     else delete state.stats[m.id]
@@ -2420,7 +2424,7 @@ function quiz() {
   const all = cloze
     ? phraseCards()
     : chunks ? chunkGroups() : state.marks.filter(quizMark)
-  const due = (m) => !!state.stats[m.id]?.wrongActive&&!state.stats[m.id]?.reviewExcluded
+  const due = (m) => reviewCandidate(state.stats[m.id])&&!state.stats[m.id]?.reviewExcluded
   const fav = (m) => state.stars.includes(m.id)
   const dueItem = m => chunks ? m.parts.some(due) : due(m)
   const favItem = m => chunks ? m.parts.some(fav) : fav(m)
