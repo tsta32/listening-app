@@ -1173,11 +1173,10 @@ function reviewList() {
   const filters=$('wrongPracticeFilters')
   filters.hidden=!wrongPracticeActive||weaknessDetailMode
   if(!filters.hidden){
-    const cards=wrongCards()
-    filters.replaceChildren(...wrongScopes.map(([kind,title])=>{
+    filters.replaceChildren(...wrongPracticeScopes.map(([kind,title])=>{
       const b=document.createElement('button')
       b.dataset.wrongKind=kind
-      b.textContent=title+' '+cards.filter(m=>wrongMatch(m,kind)).length
+      b.textContent=title+' '+practiceWrongCards(kind).length
       b.classList.toggle('on',kind===wrongReason);b.setAttribute('aria-pressed',String(kind===wrongReason))
       b.onclick=()=>{wrongReason=kind;saveWrongPracticeScope(kind);review(true)}
       return b
@@ -1193,10 +1192,6 @@ function reviewList() {
     b.textContent=(i+1)+' · '+excerpt(m)
     if(!wrongPracticeActive){list.append(b);return}
     const item=document.createElement('div');item.className='wrongListEntry'
-    const action=document.createElement('button')
-    action.className='reviewExcludeBtn'
-    action.textContent=stats.reviewExcluded?'복습에 다시 포함':'복습에서 제외'
-    action.onclick=()=>toggleReviewExcluded(m,true)
     item.append(b)
     if(stats.wrongActive){
       const tags=document.createElement('div');tags.className='wrongTags'
@@ -1204,7 +1199,7 @@ function reviewList() {
         if(wrongMatch(m,kind)){const tag=document.createElement('span');tag.className=kind===0?'meaningTag':'soundTag';tag.textContent=title;tags.append(tag)}
       }
       if(unclassifiedWrong(m)){item.classList.add('unclassifiedWrong');const tag=document.createElement('span');tag.className='unclassifiedTag';tag.textContent='미분류 · 확인 필요';tags.append(tag)}
-      item.append(tags,action)
+      item.append(tags)
     }
     list.append(item)
   })
@@ -1215,8 +1210,8 @@ function togglePicker(open) {
   if (open) reviewList()
 }
 function updateReviewHeading(m){
-  $('checkList').textContent = (wrongPracticeActive?(['해석안됨','발음모름'][wrongReason]||'오답 목록')+' · ':'저장 구간 · ') + (m ? reviewItems.indexOf(m)+1 : 0) + '/' + reviewItems.length
-  $('reviewCategory').textContent = wrongPracticeActive?(['직역 집중 연습','청취 집중 연습'][wrongReason]||'오답 집중 연습'):'저장 구간'
+  $('checkList').textContent = (wrongPracticeActive?(['해석안됨','발음모름','복습완료'][wrongReason]||'오답 목록')+' · ':'저장 구간 · ') + (m ? reviewItems.indexOf(m)+1 : 0) + '/' + reviewItems.length
+  $('reviewCategory').textContent = wrongPracticeActive?(['직역 집중 연습','청취 집중 연습','복습완료 구절'][wrongReason]||'오답 집중 연습'):'저장 구간'
  }
 function syncWrongPracticeAfterMark(){
   if(!wrongPracticeActive||weaknessDetailMode)return
@@ -1234,7 +1229,7 @@ async function selectReview(m, autoplay = false) {
   updateReviewHeading(m)
   const exclusion=$('reviewExclude')
   exclusion.hidden=!m||!wrongPracticeActive||!state.stats[m.id]?.wrongActive
-  exclusion.textContent=m&&state.stats[m.id]?.reviewExcluded?'복습에 다시 포함':'복습에서 제외'
+  exclusion.textContent=m&&state.stats[m.id]?.reviewExcluded?'복습완료 해제':'복습완료'
   togglePicker(!m)
   if (!m) {
     $('reviewTitle').textContent = wrongPracticeActive?'해당하는 구절이 없어요.':'연습에서 A–B 구간을 저장하세요.'
@@ -1256,7 +1251,7 @@ async function selectReview(m, autoplay = false) {
   $('wrongContext').querySelector('details').open=false
   if(wrongPracticeActive){
     const stats=state.stats[m.id]
-    $('reviewInfo').textContent=stats.wrongActive?'오답 목록 등록':''
+    $('reviewInfo').textContent=stats.wrongActive?(stats.reviewExcluded?'복습완료':'오답 목록 등록'):''
     $('reviewScript').querySelector('[data-task=dismiss-wrong]').hidden=!stats.wrongActive
 
   }

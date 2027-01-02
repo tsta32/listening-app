@@ -137,12 +137,13 @@ async function toggleReviewExcluded(m,keepPicker=false){
 }
 let wrongPracticeActive=false, wrongReason=-1, weaknessDetailMode=false
 const wrongScopes=[[-1,'전체'],[0,'해석안됨'],[1,'발음모름']]
+const wrongPracticeScopes=[...wrongScopes,[2,'복습완료']]
 const wrongOrders=[['newest','최근 추가순'],['oldest','오래된 추가순'],['random','랜덤순']]
 const wrongPracticeKey='loop.wrong.practice.filter.v1',wrongRetestKey='loop.wrong.retest.v1'
 let wrongPracticeScope=-1,wrongRetestScope=-1,wrongRetestOrder='newest'
 try{
   const scope=Number(localStorage.getItem(wrongPracticeKey)??-1)
-  if(wrongScopes.some(([v])=>v===scope))wrongPracticeScope=scope
+  if(wrongPracticeScopes.some(([v])=>v===scope))wrongPracticeScope=scope
   const saved=JSON.parse(localStorage.getItem(wrongRetestKey)||'{}')
   if(wrongScopes.some(([v])=>v===saved.scope))wrongRetestScope=saved.scope
   if(wrongOrders.some(([v])=>v===saved.order))wrongRetestOrder=saved.order
@@ -153,7 +154,7 @@ function wrongMatch(m,kind){
 }
 function unclassifiedWrong(m){return !wrongMatch(m,0)&&!wrongMatch(m,1)}
 function practiceWrongCards(kind){
-  return wrongCards().filter(m=>wrongMatch(m,kind))
+  return wrongCards().filter(m=>kind===2?!!state.stats[m.id]?.reviewExcluded:!state.stats[m.id]?.reviewExcluded&&wrongMatch(m,kind))
     .sort((a,b)=>Number(unclassifiedWrong(b))-Number(unclassifiedWrong(a)))
 }
 function retestWrongCards(kind,order='newest'){
@@ -243,7 +244,7 @@ function renderWeaknessHistory(host){
   if(!reports.length){const empty=document.createElement('p');empty.className='info';empty.textContent='아직 추출 이력이 없어요.';host.append(empty)}
 }
 function renderWeaknessRoom(body){
-  body.innerHTML='<article><label class="weaknessExclude"><input type="checkbox" id="weaknessExclude"> 복습에서 제외한 구절 제외</label></article><div id="weaknessLists"></div><article id="weaknessAI"><p id="weaknessScope" class="info"></p><button class="blue wideStudy" id="weaknessAnalyze">ChatGPT 인풋용 약점 데이터 추출</button><h3>추출 이력</h3><div id="weaknessHistory"></div></article>'
+  body.innerHTML='<article><label class="weaknessExclude"><input type="checkbox" id="weaknessExclude"> 복습완료 구절 제외</label></article><div id="weaknessLists"></div><article id="weaknessAI"><p id="weaknessScope" class="info"></p><button class="blue wideStudy" id="weaknessAnalyze">ChatGPT 인풋용 약점 데이터 추출</button><h3>추출 이력</h3><div id="weaknessHistory"></div></article>'
   const filter=$('weaknessExclude');filter.checked=weaknessExclude
   function draw(){
     const host=$('weaknessLists')
@@ -325,11 +326,11 @@ function reviewHome(tab=3,kind=-1,chosenId){
   updateRetest()
   click('dueStart',()=>beginStudy(retestWrongCards(wrongRetestScope,wrongRetestOrder).map(m=>({parts:[m]})),false,true))
   if(excluded.length){
-    const list=document.createElement('details');list.id='excludedReview';list.innerHTML='<summary>재시험 제외 · '+excluded.length+'구절</summary>'
+    const list=document.createElement('details');list.id='excludedReview';list.innerHTML='<summary>복습완료 · '+excluded.length+'구절</summary>'
     for(const m of excluded){
       const row=document.createElement('p');row.className='row'
       const label=document.createElement('span');label.textContent=excerpt(m)
-      const button=document.createElement('button');button.textContent='다시 포함';button.onclick=()=>toggleReviewExcluded(m)
+      const button=document.createElement('button');button.textContent='복습완료 해제';button.onclick=()=>toggleReviewExcluded(m)
       row.append(label,button);list.append(row)
     }
     body.append(list)
