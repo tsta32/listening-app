@@ -395,10 +395,10 @@ async function createWeaknessExport(){
     if(previous===undefined)delete state.weaknessExports;else state.weaknessExports=previous
   }finally{if(button.isConnected)button.disabled=!weaknessEvidence(weaknessExclude).length}
 }
-function reviewHome(tab=3,kind=-1,chosenId){
+function reviewHome(tab=3,kind=-1,chosenId,origin=false){
   stopReview();stopSample()
   const host=$('reviewHome')
-  wrongPracticeActive=tab===3;weaknessDetailMode=tab===3&&!!chosenId;wrongReason=weaknessDetailMode?kind:wrongPracticeScope
+  wrongPracticeActive=tab===3;weaknessDetailMode=tab===3&&!!chosenId&&!origin;wrongReason=(weaknessDetailMode||origin)?kind:wrongPracticeScope
   $('manualReview').hidden=tab!==2&&tab!==3
   host.innerHTML='<div class="studyTabs">'+['복습리스트','복습','어휘복습','오답대책실'].map((t,i)=>'<button class="'+([3,0,1,4][i]===tab?'on':'')+'">'+t+'</button>').join('')+'</div><div id="reviewBody"></div>'
   ;[...host.firstChild.children].forEach((b,i)=>b.onclick=()=>reviewHome([3,0,1,4][i]))
@@ -713,7 +713,7 @@ function notebook(){
       const summary=document.createElement('summary');summary.textContent='AI 설명 · 상세'
       const explanation=document.createElement('p');explanation.textContent=[n.meaning!==meaning?n.meaning:'',n.memo].filter(Boolean).join('\n')||'저장된 설명이 없어요.'
       const controls=document.createElement('div');controls.className='row'
-      const edit=document.createElement('button');edit.textContent='편집';edit.onclick=()=>editNote(m,n,true,[],()=>{round=state.vocabRound;draw()})
+      const edit=document.createElement('button');edit.textContent='편집';edit.onclick=()=>editNote(m,n,true,[],()=>{round=vocabRoundFor(vocabEntries());draw()})
       const play=document.createElement('button');play.textContent='▶ 구절 듣기';play.onclick=()=>playNote(m,play)
       controls.append(edit,play);details.append(summary,explanation,controls)
       details.ontoggle=()=>{if(details.open)expanded.add(key);else expanded.delete(key)}
@@ -754,13 +754,40 @@ function notebook(){
   buttons.forEach((b,i)=>b.onclick=async()=>{await change({...round,filter:i});draw()})
   $('studySearch').oninput=draw;draw()
 }
+function openVocabOrigin(m,n,refresh){
+  const scope=state.stats[m.id]?.reviewExcluded?2:-1
+  const target=practiceWrongCards(scope).find(x=>chunkKey(x)===chunkKey(m))
+  closeSheet()
+  if(target){reviewHome(3,scope,target.id,true);editNote(target,null,true,n.indices)}
+  else editNote(m,null,true,n.indices,refresh)
+}
 function editNote(m,original,allowContext=false,initialIndices=[],refresh=null){
   const words=tokens({en:excerpt(m)})
-  let indices=original?.indices.slice()||initialIndices.slice(), existing
-  sheet('표현 정리','<div id="termWords">'+words.map(w=>'<button>'+esc(w)+'</button>').join(' ')+'</div><h2 id="termTitle"></h2><div class="row"><button id="termPlay">▶ 구절 듣기</button><button id="termDict">사전 검색 ↗</button><button id="termAI">AI 분석</button></div><label>뜻<textarea id="termMeaning" maxlength="2000" rows="2"></textarea></label><label>메모<textarea id="termMemo" maxlength="4000" rows="3"></textarea></label><div class="row"><button class="blue" id="termSave">어휘복습 저장</button><button id="termSend">Memory 전송</button></div><small id="termHint"></small><button id="termDelete" class="bad wideStudy" hidden>어휘 삭제</button>')
+  let indices=original?.indices.slice()||initialIndices.slice(), existing,busy=false
+  sheet('표현 정리',(original?'<button id="termOrigin" class="wideStudy">↗ 등록 원문 구절 정리</button>':'')+'<section id="termRegistered"></section><div id="termWords">'+words.map(w=>'<button>'+esc(w)+'</button>').join(' ')+'</div><h2 id="termTitle"></h2><div class="row"><button id="termPlay">▶ 구절 듣기</button><button id="termDict">사전 검색 ↗</button><button id="termAI">AI 분석</button></div><label>뜻<textarea id="termMeaning" maxlength="2000" rows="2"></textarea></label><label>메모<textarea id="termMemo" maxlength="4000" rows="3"></textarea></label><div class="row"><button class="blue" id="termSave">어휘복습 저장</button><button id="termSend">Memory 전송</button></div><small id="termHint"></small><button id="termDelete" class="bad wideStudy" hidden>어휘 삭제</button>')
   const buttons=[...$('termWords').children]
   const term=()=>phraseOf(m,indices)
   const contiguous=()=>indices.every((j,i)=>!i||indices[i-1]+1===j)
+  function hasDraft(){return $('termMeaning').value!==(existing?.meaning||'')||$('termMemo').value!==(existing?.memo||'')}
+  function selectIndices(next){
+    if(busy||hasDraft()&&!confirm('선택을 바꾸면 저장하지 않은 뜻과 메모가 사라져요. 계속할까요?'))return
+    indices=next.slice();draw()
+  }
+  function renderRegistered(){
+    const host=$('termRegistered'),notes=(state.notes||[]).filter(n=>n.lid===m.lid&&n.start===m.start&&n.end===m.end)
+    host.replaceChildren()
+    if(!notes.length)return
+    const heading=document.createElement('h3');heading.textContent='등록 어휘 · '+notes.length+'개';host.append(heading)
+    for(const n of notes){
+      const row=document.createElement('div');row.className='termRegisteredRow'
+      const edit=document.createElement('button');edit.className='termRegisteredEdit';edit.textContent=phraseOf(m,n.indices)+' · '+(noteMeaning(n,m)||'뜻 미등록')
+      edit.setAttribute('aria-pressed',String(noteKey(n)===noteKey({...m,indices})))
+      edit.onclick=()=>selectIndices(n.indices)
+      const remove=document.createElement('button');remove.className='bad termRegisteredDelete';remove.textContent='삭제';remove.setAttribute('aria-label',phraseOf(m,n.indices)+' 삭제')
+      remove.onclick=()=>deleteNote(n,false)
+      row.append(edit,remove);host.append(row)
+    }
+  }
   function draw(){
     buttons.forEach((b,i)=>b.setAttribute('aria-pressed',String(indices.includes(i))))
     $('termTitle').textContent=term()||'단어나 숙어를 선택하세요'
@@ -771,16 +798,18 @@ function editNote(m,original,allowContext=false,initialIndices=[],refresh=null){
     for(const id of ['termSave','termAI','termDict'])$(id).disabled=!term()
     $('termSend').disabled=!term()||!contiguous()
     $('termHint').textContent=contiguous()?'사전 검색 시 선택한 표현이 네이버 영어사전에 전달돼요.':'떨어진 단어는 어휘복습에만 저장할 수 있어요.'
+    renderRegistered()
   }
-  buttons.forEach((b,i)=>b.onclick=()=>{
-    if(($('termMeaning').value!==(existing?.meaning||'')||$('termMemo').value!==(existing?.memo||''))&&!confirm('선택을 바꾸면 저장하지 않은 뜻과 메모가 사라져요. 계속할까요?'))return
-    indices=indices.includes(i)?indices.filter(x=>x!==i):[...indices,i].sort((a,b)=>a-b)
-    draw()
+  buttons.forEach((b,i)=>b.onclick=()=>selectIndices(indices.includes(i)?indices.filter(x=>x!==i):[...indices,i].sort((a,b)=>a-b)))
+  if(original)click('termOrigin',()=>{
+    if(busy||hasDraft()&&!confirm('저장하지 않은 변경을 버리고 등록 원문으로 이동할까요?'))return
+    openVocabOrigin(m,original,refresh)
   })
   draw()
   click('termDict',()=>window.open('https://en.dict.naver.com/#/search?query='+encodeURIComponent(term()),'_blank','noopener,noreferrer'))
   click('termPlay',()=>playNote(m,$('termPlay')))
   async function persist(){
+    if(busy)return
     const n={lid:m.lid,start:m.start,end:m.end,variant:!!m.variant,indices:indices.slice(),meaning:$('termMeaning').value,memo:$('termMemo').value,star:existing?.star||false}
     if(existing){
       if(existing.cardMeaning!==undefined&&n.meaning===existing.meaning)n.cardMeaning=existing.cardMeaning
@@ -791,26 +820,34 @@ function editNote(m,original,allowContext=false,initialIndices=[],refresh=null){
     state.notes=existing?old.map(x=>noteKey(x)===noteKey(n)?n:x):[...old,n]
     try{await save()}catch{state.notes=old;return}
     existing=n
+    renderRegistered()
     refreshNotes()
     return n
   }
   function refreshNotes(){
     if(page===1&&$('noteList')){if(refresh)refresh();else notebook()}
   }
-  click('termDelete',async()=>{
-    if(!existing||asking)return
-    const key=noteKey(existing)
-    if(!confirm('“'+term()+'” 어휘 카드를 삭제할까요? 뜻·메모·기억 판정도 삭제됩니다. 원문과 시험 기록은 유지돼요.'))return
+  async function deleteNote(n,close){
+    if(!n||busy)return
+    if(asking)return toast('AI 요청 완료 후 삭제해 주세요.')
+    const key=noteKey(n)
+    if(!confirm('“'+phraseOf(m,n.indices)+'” 어휘 카드를 삭제할까요? 뜻·메모·기억 판정도 삭제됩니다. 원문과 시험 기록은 유지돼요.'))return
     const before=state.notes,oldRound=state.vocabRound
     if(!before?.some(n=>noteKey(n)===key))return
     const button=$('termDelete'),locked=[...$('sheet').querySelectorAll('button:enabled,textarea:enabled')]
-    locked.forEach(b=>b.disabled=true)
+    busy=true;locked.forEach(b=>b.disabled=true)
     state.notes=before.filter(n=>noteKey(n)!==key)
     if(Array.isArray(oldRound?.order))state.vocabRound={...oldRound,order:oldRound.order.filter(k=>k!==key)}
-    try{await save()}catch{state.notes=before;state.vocabRound=oldRound;locked.forEach(b=>b.disabled=false);return}
-    if(button.isConnected)closeSheet()
+    try{await save()}catch{state.notes=before;state.vocabRound=oldRound;return}
+    finally{busy=false;locked.forEach(b=>b.disabled=false)}
+    if(button.isConnected){
+      if(close)closeSheet()
+      else if(existing&&noteKey(existing)===key){indices=[];draw()}
+      else renderRegistered()
+    }
     refreshNotes();toast('어휘 카드를 삭제했어요.')
-  })
+  }
+  click('termDelete',()=>deleteNote(existing,true))
   click('termSave',async()=>{if(await persist()){closeSheet();toast('어휘복습에 저장했어요.')}})
   click('termAI',async()=>{
     const n=await persist()
