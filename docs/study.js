@@ -135,7 +135,38 @@ async function toggleReviewExcluded(m,keepPicker=false){
   try{await save();if(page===1){if(wrongPracticeActive)review(keepPicker);else reviewHome(0)}}
   catch{s.reviewExcluded=old}
 }
-let wrongPracticeActive=false, wrongReason=-1
+let wrongPracticeActive=false, wrongReason=-1, weaknessDetailMode=false
+const wrongScopes=[[-1,'전체'],[0,'해석안됨'],[1,'발음모름']]
+const wrongOrders=[['newest','최근 추가순'],['oldest','오래된 추가순'],['random','랜덤순']]
+const wrongPracticeKey='loop.wrong.practice.filter.v1',wrongRetestKey='loop.wrong.retest.v1'
+let wrongPracticeScope=-1,wrongRetestScope=-1,wrongRetestOrder='newest'
+try{
+  const scope=Number(localStorage.getItem(wrongPracticeKey)??-1)
+  if(wrongScopes.some(([v])=>v===scope))wrongPracticeScope=scope
+  const saved=JSON.parse(localStorage.getItem(wrongRetestKey)||'{}')
+  if(wrongScopes.some(([v])=>v===saved.scope))wrongRetestScope=saved.scope
+  if(wrongOrders.some(([v])=>v===saved.order))wrongRetestOrder=saved.order
+}catch{}
+function wrongMatch(m,kind){
+  const s=state.stats[m.id]
+  return kind===-1||!!s?.[kind===0?'translationBlocked':'pronunciationBlocked']
+}
+function unclassifiedWrong(m){return !wrongMatch(m,0)&&!wrongMatch(m,1)}
+function practiceWrongCards(kind){
+  return wrongCards().filter(m=>wrongMatch(m,kind))
+    .sort((a,b)=>Number(unclassifiedWrong(b))-Number(unclassifiedWrong(a)))
+}
+function retestWrongCards(kind,order='newest'){
+  const cards=wrongCards().filter(m=>!state.stats[m.id]?.reviewExcluded&&wrongMatch(m,kind))
+  return order==='oldest'?cards.reverse():order==='random'?shuffled(cards):cards
+}
+function saveWrongPracticeScope(kind){
+  wrongPracticeScope=kind
+  try{localStorage.setItem(wrongPracticeKey,String(kind))}catch{}
+}
+function saveWrongRetest(){
+  try{localStorage.setItem(wrongRetestKey,JSON.stringify({scope:wrongRetestScope,order:wrongRetestOrder}))}catch{}
+}
 const weaknessExcludeKey='loop.weakness.exclude.v1'
 let weaknessExclude=true
 try{weaknessExclude=localStorage.getItem(weaknessExcludeKey)!=='0'}catch{}
@@ -268,7 +299,7 @@ async function createWeaknessExport(){
 function reviewHome(tab=3,kind=-1,chosenId){
   stopReview();stopSample()
   const host=$('reviewHome')
-  wrongPracticeActive=tab===3;wrongReason=kind
+  wrongPracticeActive=tab===3;weaknessDetailMode=tab===3&&!!chosenId;wrongReason=weaknessDetailMode?kind:wrongPracticeScope
   $('manualReview').hidden=tab!==2&&tab!==3
   host.innerHTML='<div class="studyTabs">'+['오답 연습','오답 재시험','어휘복습','오답대책실'].map((t,i)=>'<button class="'+([3,0,1,4][i]===tab?'on':'')+'">'+t+'</button>').join('')+'</div><div id="reviewBody"></div>'
   ;[...host.firstChild.children].forEach((b,i)=>b.onclick=()=>reviewHome([3,0,1,4][i]))
@@ -282,9 +313,17 @@ function reviewHome(tab=3,kind=-1,chosenId){
   if(tab===1)return notebook()
   const body=$('reviewBody')
   if(tab===4){renderWeaknessRoom(body);return}
-  const all=wrongCards(), eligible=all.filter(m=>!state.stats[m.id]?.reviewExcluded),excluded=all.filter(m=>state.stats[m.id]?.reviewExcluded)
-  body.innerHTML='<article class="dueCard"><small>오답 재시험 대상</small><h2>'+eligible.length+'구절</h2><button id="dueStart" class="blue wideStudy" '+(!eligible.length?'disabled':'')+'>오답 재시험 시작</button></article>'
-  click('dueStart',()=>beginStudy(eligible.map(m=>({parts:[m]})),false,true))
+  const excluded=wrongCards().filter(m=>state.stats[m.id]?.reviewExcluded)
+  body.innerHTML='<article class="dueCard"><div class="wrongRetestOptions"><label for="wrongRetestScope">출제 범위</label><select id="wrongRetestScope">'+wrongScopes.map(([v,t])=>'<option value="'+v+'">'+t+'</option>').join('')+'</select><label for="wrongRetestOrder">출제 순서</label><select id="wrongRetestOrder">'+wrongOrders.map(([v,t])=>'<option value="'+v+'">'+t+'</option>').join('')+'</select></div><small>오답 재시험 대상</small><h2 id="wrongRetestCount"></h2><button id="dueStart" class="blue wideStudy">오답 재시험 시작</button></article>'
+  $('wrongRetestScope').value=String(wrongRetestScope);$('wrongRetestOrder').value=wrongRetestOrder
+  function updateRetest(){
+    const count=retestWrongCards(wrongRetestScope).length
+    $('wrongRetestCount').textContent=count+'구절';$('dueStart').disabled=!count
+  }
+  $('wrongRetestScope').onchange=()=>{wrongRetestScope=Number($('wrongRetestScope').value);saveWrongRetest();updateRetest()}
+  $('wrongRetestOrder').onchange=()=>{wrongRetestOrder=$('wrongRetestOrder').value;saveWrongRetest()}
+  updateRetest()
+  click('dueStart',()=>beginStudy(retestWrongCards(wrongRetestScope,wrongRetestOrder).map(m=>({parts:[m]})),false,true))
   if(excluded.length){
     const list=document.createElement('details');list.id='excludedReview';list.innerHTML='<summary>재시험 제외 · '+excluded.length+'구절</summary>'
     for(const m of excluded){
@@ -361,8 +400,10 @@ function markControls(m,box,wordsHost,classes=[]){
       else{render();return}
     }
     busy=true;render()
-    try{await save()}catch{state.stats[m.id]=before;mode=oldMode}
+    let saved=false
+    try{await save();saved=true}catch{state.stats[m.id]=before;mode=oldMode}
     finally{busy=false;if(box.isConnected)render()}
+    if(saved&&page===1&&box===$('reviewMarks')&&currentMark?.id===m.id)syncWrongPracticeAfterMark()
   }
   for(const kind of Object.keys(markFields)){
     box.querySelector('[data-mark="'+kind+'"]').onclick=()=>update(kind,'mode')
