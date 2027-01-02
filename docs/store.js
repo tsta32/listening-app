@@ -177,7 +177,10 @@ async function init() {
     stats: {},
     last: 'sample0',
   }
-  if (!local || migrateStats(state.stats)) await save()
+  const oldReports=Object.hasOwn(state,'weaknessReports')
+  if(oldReports)delete state.weaknessReports
+  const migrated=migrateStats(state.stats)
+  if (!local || migrated || oldReports) await save()
   await loadPack(state.last, state.position || 0)
   updateManage()
 }
