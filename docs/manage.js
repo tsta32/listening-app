@@ -683,17 +683,11 @@ function output() {
     '[{"title":"인쇄 일정 재조정","kind":"대화","domain":"업무","topic":"회의·일정","lines":[{"speaker":"A","en":"Can we put off the meeting until Friday?","ko":"회의를 금요일로 미룰까요?","tone":"skeptical","blanks":["put off","meeting","until Friday"]},{"speaker":"B","en":"Only if the printer agrees to extend the deadline.","ko":"인쇄소가 마감을 늦춰 줘야 가능해요.","tone":"serious","blanks":["Only if","printer","extend the deadline"]}]}]',
     '기존 영어 원문',
     ...allLines().map((l) => l.en),
-    '약점 · 오답 횟수',
-    ...state.marks
-      .concat(phraseCards().filter((m) => state.stats[m.id]?.wrong))
-      .map(
-        (m) =>
-          source(m).en +
-          ' | ' +
-          excerpt(m) +
-          ' | ' +
-          (state.stats[m.id]?.wrong || 0),
-      ),
+    '약점 · 오답 / 발음모름 / 해석안됨',
+    ...reviewCards().filter(m=>{const s=state.stats[m.id];return s?.wrongActive||s?.pronunciationBlocked||s?.translationBlocked}).map(m=>{
+      const s=state.stats[m.id]
+      return [source(m).en,excerpt(m),s.wrongActive?'오답':'',s.pronunciationBlocked?'발음모름':'',s.translationBlocked?'해석안됨':''].join(' | ')
+    }),
   ].join('\n')
 }
 function download(name, blob) {
@@ -1024,8 +1018,11 @@ async function restore(file) {
       )
     for (const v of Object.values(data.stats))
       check(
-        Number.isSafeInteger(v.wrong) &&
-          Number.isSafeInteger(v.total) &&
+        (v.wrong==null||Number.isSafeInteger(v.wrong)) &&
+          (v.total==null||Number.isSafeInteger(v.total)) &&
+          [v.tested,v.firstOK,v.lastResult,v.wrongActive,v.pronunciationBlocked].every(x=>x==null||typeof x==="boolean") &&
+          (v.wrongAt==null||Number.isSafeInteger(v.wrongAt)) &&
+          (v.translationWords==null||(Array.isArray(v.translationWords)&&v.translationWords.length<=10000&&v.translationWords.every((i,j)=>Number.isSafeInteger(i)&&i>=0&&(!j||i>v.translationWords[j-1])))) &&
           (v.stage == null ||
             (Number.isInteger(v.stage) && v.stage >= 0 && v.stage <= 9)) &&
           (v.dueAt == null || Number.isSafeInteger(v.dueAt)) &&
@@ -1082,7 +1079,7 @@ async function restore(file) {
     next.readingTransfers=mergeReadingHistory(next.readingTransfers,data.readingTransfers)
     if(data.notes!==undefined)next.notes=mergeNotes(next.notes||[],data.notes,known)
     next.stats = { ...data.stats, ...next.stats }
-    stripLegacyDiagnostics(next.stats)
+    migrateStats(next.stats)
     next.stars = [...new Set(next.stars.concat(data.stars))]
     if (data.latest) next.latest = data.latest
     await io('state', next, clips)
@@ -1112,7 +1109,7 @@ if ('serviceWorker' in navigator)
   navigator.serviceWorker
     .register('./sw.js')
     .then(() => navigator.serviceWorker.ready)
-    .then(() => ($('offline').textContent = '오프라인 준비 완료 · v1.6 (030)'))
+    .then(() => ($('offline').textContent = '오프라인 준비 완료 · v1.6 (031)'))
     .catch(
       () =>
         ($('offline').textContent =
