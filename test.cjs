@@ -808,7 +808,7 @@ const { chromium } = require('playwright'),
     await f.click('#practicalList')
     await f.click('#listenOptions button:first-child')
     await f.click('#realPlay')
-    await f.waitForFunction(()=>!sample.paused)
+    await f.waitForFunction(()=>!sample.paused&&Number.isFinite(sample.duration)&&sample.duration>0)
     await f.evaluate(()=>sample.currentTime=sample.duration-.12)
     await f.waitForSelector('#realTask:visible')
     await f.click('#realShow')
