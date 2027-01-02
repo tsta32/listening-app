@@ -509,7 +509,7 @@ async function generateVocabMeanings(entries,button,refresh){
 }
 function notebook(){
   const body=$('reviewBody')
-  body.innerHTML='<input type="search" id="studySearch" placeholder="표현·뜻·메모 검색"><div id="vocabTypes" class="studyTabs">'+['전체','단어','숙어'].map(t=>'<button>'+t+'</button>').join('')+'</div><div id="vocabViews" class="studyTabs"><button id="vocabActive">복습 카드</button><button id="vocabKnown">기억남</button><button id="vocabHidden">숨긴 카드</button></div><div class="vocabOptions"><button id="vocabShuffle">↻ 랜덤으로 섞기</button></div><div class="vocabProgress"><span id="vocabProgress"></span><label><input id="vocabExcludeKnown" type="checkbox"> 전회차 기억남 카드 제외</label><button id="vocabRestart" class="blue wideStudy" hidden>테스트 재실행</button><small id="vocabRestartHint" hidden>기억안남 카드가 없어요. 제외 옵션을 끄면 전체 카드를 다시 시험할 수 있어요.</small></div><div id="vocabMissing"></div><div id="noteList"></div>'
+  body.innerHTML='<input type="search" id="studySearch" placeholder="표현·뜻·메모 검색"><div id="vocabTypes" class="studyTabs">'+['전체','단어','숙어'].map(t=>'<button>'+t+'</button>').join('')+'</div><div id="vocabViews" class="studyTabs"><button id="vocabActive">복습 카드</button><button id="vocabKnown">기억남</button><button id="vocabHidden">숨긴 카드</button></div><div class="vocabOptions"><button id="vocabShuffle">↻ 랜덤으로 섞기</button></div><div class="vocabProgress"><span id="vocabInventory"></span><div id="vocabOmitted" hidden><details><summary id="vocabOmittedSummary"></summary><div id="vocabOmittedList"></div></details><button id="vocabIncludeAll" class="wideStudy">제외 카드 모두 다시 포함</button></div><small id="vocabUnavailable" hidden></small><span id="vocabProgress"></span><label><input id="vocabExcludeKnown" type="checkbox"> 전회차 기억남 카드 제외</label><button id="vocabRestart" class="blue wideStudy" hidden>테스트 재실행</button><small id="vocabRestartHint" hidden>기억안남 카드가 없어요. 제외 옵션을 끄면 전체 카드를 다시 시험할 수 있어요.</small></div><div id="vocabMissing"></div><div id="noteList"></div>'
   const initial=vocabEntries()
   let round=vocabRoundFor(initial),view='active',flipped=new Set(initial.filter(({n})=>n.remembered===false).map(x=>x.key)),expanded=new Set(),pending=false
   const buttons=[...$('vocabTypes').children]
@@ -535,6 +535,17 @@ function notebook(){
     if(!body.isConnected||!body.querySelector('#noteList'))return
     buttons.forEach((b,i)=>b.classList.toggle('on',i===round.filter))
     const all=vocabEntries(),active=activeEntries(),known=active.filter(x=>x.n.remembered===true),missed=active.filter(x=>x.n.remembered===false),unanswered=active.filter(x=>x.n.remembered===undefined),hidden=all.filter(x=>x.n.vocabHidden)
+    const activeKeys=new Set(active.map(x=>x.key))
+    const omitted=all.filter(x=>!x.n.vocabHidden&&!activeKeys.has(x.key))
+    const unavailable=(state.notes||[]).length-all.length
+    $('vocabInventory').textContent='등록 전체 '+(state.notes||[]).length+'개 · 이번 회차 '+active.length+'개'
+    $('vocabOmitted').hidden=!omitted.length
+    $('vocabOmittedSummary').textContent='회차 제외 '+omitted.length+'개'
+    $('vocabOmittedList').replaceChildren(...omitted.map(({n,m})=>{
+      const p=document.createElement('p');p.textContent=phraseOf(m,n.indices);return p
+    }))
+    $('vocabUnavailable').hidden=!unavailable
+    $('vocabUnavailable').textContent='원문 연결 안 된 카드 '+unavailable+'개 · 저장 기록은 유지 중'
     const complete=!unanswered.length&&(active.length>0||(round.restricted&&all.some(x=>!x.n.vocabHidden)))
     for(const [id,name,count,label] of [['vocabActive','active',unanswered.length+missed.length,'복습 카드'],['vocabKnown','known',known.length,'기억남'],['vocabHidden','hidden',hidden.length,'숨긴 카드']]){
       $(id).classList.toggle('on',view===name);$(id).textContent=label+' '+count
@@ -598,6 +609,16 @@ function notebook(){
     if(await change({...round,order:round.order.map(k=>replace.has(k)?shuffledKeys[i++]:k)}))draw()
   })
   for(const [id,name] of [['vocabActive','active'],['vocabKnown','known'],['vocabHidden','hidden']])click(id,()=>{view=name;draw()})
+  click('vocabIncludeAll',async()=>{
+    const keys=new Set(round.order),all=vocabEntries()
+    const omitted=all.filter(x=>!x.n.vocabHidden&&!keys.has(x.key))
+    if(!omitted.length)return
+    const next={...round,order:[...round.order,...shuffled(omitted.map(x=>x.key)),...all.filter(x=>x.n.vocabHidden&&!keys.has(x.key)).map(x=>x.key)],restricted:false,excludeKnown:false,filter:0}
+    if(await change(next,omitted.map(({n})=>[n,{remembered:undefined}]))){
+      for(const {key} of omitted)flipped.delete(key)
+      view='active';$('studySearch').value='';draw()
+    }
+  })
   $('vocabExcludeKnown').onchange=async()=>{await change({...round,excludeKnown:$('vocabExcludeKnown').checked});draw()}
   click('vocabRestart',async()=>{
     const active=activeEntries()

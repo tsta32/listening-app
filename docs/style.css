@@ -944,3 +944,10 @@ dialog {border-color:#345775}
 #vocabRestart{min-height:60px;font-size:19px;font-weight:800}
 .vocabActions [data-recall=yes][aria-pressed=true]{background:#c5fb70;color:#193113}
 .vocabActions [data-recall=no][aria-pressed=true]{background:#ff8267;color:#35170f}
+
+#vocabInventory{font-weight:750;color:#dbe9f5}
+#vocabOmitted{padding:10px;border:1px solid #31516a;border-radius:12px}
+#vocabOmitted summary{color:#ffc387;cursor:pointer;font-weight:750}
+#vocabOmittedList p{margin:6px 0;color:#dbe9f5;overflow-wrap:anywhere}
+#vocabIncludeAll{margin-top:9px;min-height:44px}
+#vocabUnavailable{color:#ffc387}
