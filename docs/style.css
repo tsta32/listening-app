@@ -917,4 +917,8 @@ dialog {border-color:#345775}
 
 /* Primary listening and grading actions are deliberately distinct from next. */
 #paper .chunkListenBottom{background:#82bcff;color:#071e37;min-height:68px;padding:17px 12px;font-size:21px;font-weight:800}
-#paper .chunkQuizFoot [data-row-submit]{background:#ffb464;color:#2d1b0a;min-height:55px;min-width:96px;padding:12px 18px;font-size:18px;font-weight:800;flex-shrink:0}
+#paper .chunkBottomControl [data-row-submit]{background:#ffb464;color:#2d1b0a;min-height:55px;min-width:96px;padding:12px 18px;font-size:18px;font-weight:800;flex-shrink:0}
+
+#chunkBottomActions{margin-top:10px}
+#paper .chunkBottomControl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+#paper .chunkBottomControl button{width:100%;min-width:0;min-height:58px;padding:12px 8px;font-size:18px;font-weight:800;white-space:normal}
