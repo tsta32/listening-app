@@ -8,7 +8,7 @@ function drawPreferences(){
   } catch {return {scope:'전체',count:'10'}}
 }
 let studySession, studySpeed = 1
-const graded = m => !!state.stats[m.id]?.total
+const graded = m => !!state.stats[m.id]?.tested
 const finishedGroup = g => g.parts.every(graded)
 const untouched = g => !g.parts.some(graded)
 function shuffled(groups) {
@@ -68,8 +68,7 @@ function studyHome(random=false) {
       const complete=list.filter(finishedGroup).length
       const status=complete===list.length?3:list.every(untouched)?1:2
       if(i&&i!==status)continue
-      const initial=list.flatMap(g=>g.parts).map(m=>state.stats[m.id]).filter(s=>s?.total&&
-        (typeof s.firstOK==='boolean'||s.history?.length===s.total)).map(s=>s.firstOK??s.history.at(-1).ok)
+      const initial=list.flatMap(g=>g.parts).map(m=>state.stats[m.id]).filter(s=>s?.tested&&typeof s.firstOK==='boolean').map(s=>s.firstOK)
       const accuracy=initial.length?' · 첫 정답률 '+Math.round(100*initial.filter(Boolean).length/initial.length)+'%':''
       const b=document.createElement('button')
       b.className='packEntry'
@@ -99,92 +98,96 @@ function showStudy(){
   if(s.index===s.ids.length){
     const review=s.review
     studySession=null
-    $('question').innerHTML='<h2>'+ (review?'복습':'시험')+' 종료</h2><button id="returnHome" class="blue wideStudy">'+(review?'복습으로':'시험 목록')+'</button>'
-    click('returnHome',()=>review?go(1):studyHome(s.random))
+    $('question').innerHTML='<h2>'+ (review?'오답 재시험':'시험')+' 종료</h2><button id="returnHome" class="blue wideStudy">'+(review?'오답 재시험 목록':'시험 목록')+'</button>'
+    click('returnHome',()=>{if(review){go(1);reviewHome(0)}else studyHome(s.random)})
     return
   }
   q=s.index
   $('question').innerHTML='<div id="paper"></div>'
   const item=s.plan?.[q]||lookup.get(s.ids[q])
   if(s.review)studySpeed=1
-  if(item.level>=4)return comprehension(source(item.parts[0]),item.parts)
-  if(item.level>=2)return expandedQuiz(item.parts,s)
   renderChunkQuiz(item,s.ids.length,null,m=>state.stars.includes(m.id))
   window.scrollTo(0,0)
 }
-click('examBack',()=>studySession?.review?go(1):studyHome(!!studySession?.random))
+click('examBack',()=>{if(studySession?.review){go(1);reviewHome(0)}else studyHome(!!studySession?.random)})
 window.addEventListener('pageshow',e=>{if(e.persisted&&page===2&&studySession)studySession.review?go(1):studyHome(!!studySession.random)})
 function reviewCards(){
   const cards=new Map(chunkCards().map(m=>[chunkKey(m),m]))
   for(const m of state.marks)if(m.full===false&&!cards.has(chunkKey(m)))cards.set(chunkKey(m),m)
   return [...cards.values()].filter(m=>graded(m)||state.marks.includes(m))
 }
-function attemptLabel(h){
-  return h?.ok?'정답 기록 완료':'받아쓰기 오답 · 복습 등록'
-}
-function lastMistake(s){return s?.lastWrong||s?.history?.find(h=>!h.ok)}
-function wrongCards(excluded=false){
-  return reviewCards().filter(m=>{const s=state.stats[m.id];return s?.wrong>0&&!!s.wrongExcluded===excluded})
-    .sort((a,b)=>(lastMistake(state.stats[b.id])?.time||0)-(lastMistake(state.stats[a.id])?.time||0))
+function attemptLabel(ok){return ok?'정답 기록 완료':'오답 · 오답 목록 등록'}
+function wrongCards(){
+  return reviewCards().filter(m=>state.stats[m.id]?.wrongActive)
+    .sort((a,b)=>(state.stats[b.id]?.wrongAt||0)-(state.stats[a.id]?.wrongAt||0))
 }
 async function changeWrong(m,task){
   const s=state.stats[m.id]
-  if(!s)return
-  if(task==='dismiss-wrong'&&!confirm('오답 목록에서 해제하고 누적 오답 횟수를 0으로 초기화할까요? 판정 이력과 복습 설정은 유지돼요.'))return
-  const old={...s}
-  if(task==='dismiss-wrong'){s.wrong=0;s.wrongExcluded=true}
-  else s.wrongExcluded=false
+  if(!s||task!=='dismiss-wrong'||!confirm('오답 목록에서 해제할까요? 표시한 취약점은 유지돼요.'))return
+  const old=s.wrongActive;s.wrongActive=false
   try{await save();if(page===1&&wrongPracticeActive)review()}
-  catch{state.stats[m.id]=old}
+  catch{s.wrongActive=old}
 }
 async function toggleReviewExcluded(m,keepPicker=false){
   const s=state.stats[m.id]
   if(!s)return
-  const old={...s}
-  s.reviewExcluded=!s.reviewExcluded
-  try{
-    await save()
-    if(page===1){if(wrongPracticeActive)review(keepPicker);else reviewHome()}
-  }catch{state.stats[m.id]=old}
+  const old=s.reviewExcluded;s.reviewExcluded=!old
+  try{await save();if(page===1){if(wrongPracticeActive)review(keepPicker);else reviewHome(0)}}
+  catch{s.reviewExcluded=old}
 }
 let wrongPracticeActive=false, wrongReason=-1
-function reviewHome(tab=0){
+function weaknessCards(kind){
+  return kind===0?reviewCards().filter(m=>state.stats[m.id]?.translationBlocked):
+    kind===1?reviewCards().filter(m=>state.stats[m.id]?.pronunciationBlocked):wrongCards()
+}
+function reviewHome(tab=3,kind=-1,chosenId){
   stopReview();stopSample()
   const host=$('reviewHome')
-  wrongPracticeActive=tab===3
+  wrongPracticeActive=tab===3;wrongReason=kind
   $('manualReview').hidden=tab!==2&&tab!==3
-  $('reviewWrongFilter').hidden=!wrongPracticeActive
-  host.innerHTML='<div class="studyTabs">'+['오늘의 복습','표현장','오답 연습'].map((t,i)=>'<button class="'+([0,1,3][i]===tab?'on':'')+'">'+t+'</button>').join('')+'</div><div id="reviewBody"></div>'
-  ;[...host.firstChild.children].forEach((b,i)=>b.onclick=()=>reviewHome([0,1,3][i]))
+  host.innerHTML='<div class="studyTabs">'+['오답 연습','오답 재시험','표현장','오답대책실'].map((t,i)=>'<button class="'+([3,0,1,4][i]===tab?'on':'')+'">'+t+'</button>').join('')+'</div><div id="reviewBody"></div>'
+  ;[...host.firstChild.children].forEach((b,i)=>b.onclick=()=>reviewHome([3,0,1,4][i]))
   if(tab===3){
     reviewHidden=false;reviewTranslation=true
-    $('reviewWrongFilter').innerHTML='<option value="-1">전체 오답</option><option value="0">바로 직역 안 됨</option><option value="1">안들린부분체크</option><option value="-2">해제한 오답</option>'
-    $('reviewWrongFilter').value=wrongReason
-    $('reviewWrongFilter').onchange=e=>{wrongReason=Number(e.target.value);review()}
-    review();return
+    review()
+    if(chosenId){const m=reviewItems.find(x=>x.id===chosenId);if(m)selectReview(m)}
+    return
   }
   if(tab===2){review();return}
   if(tab===1)return notebook()
-  const gradedCards=reviewCards().filter(graded), excluded=gradedCards.filter(m=>state.stats[m.id].reviewExcluded)
-  const all=gradedCards.filter(m=>!state.stats[m.id].reviewExcluded), now=Date.now(), time=m=>state.stats[m.id]?.dueAt||0
-  const completed=all.filter(m=>{const h=state.stats[m.id]?.history?.[0];return h?.ok&&new Date(h.time).toDateString()===new Date(now).toDateString()}).length
-  const due=all.filter(m=>time(m)<=now).sort((a,b)=>time(a)-time(b))
-  const future=all.filter(m=>time(m)>now).sort((a,b)=>time(a)-time(b))
-  const next=future[0], body=$('reviewBody')
-  const pending=all.filter(m=>state.stats[m.id]?.history?.[0]?.ok===false&&time(m)>now)
-  body.innerHTML='<article class="dueCard"><small>지금 풀 수 있는 구절</small><h2>'+due.length+'구절</h2><button id="dueStart" class="blue wideStudy" '+(!due.length?'disabled':'')+'>복습 시작</button>'+
-    (next?'<p>다음 복습 · '+new Date(time(next)).toLocaleString('ko-KR',{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'})+'</p>':'')+
-    '<small>오답 대기 '+pending.length+' · 오늘 정답 '+completed+'</small></article>'
-  click('dueStart',()=>beginStudy(reviewPlan(due),false,true))
+  const body=$('reviewBody')
+  if(tab===4){
+    for(const [kind,title] of [[-1,'오답 구절'],[1,'발음모름 · 안 들린 부분'],[0,'해석안됨 · 바로 직역 안 됨']]){
+      const list=weaknessCards(kind)
+      const card=document.createElement('article')
+      const head=document.createElement('div');head.className='row'
+      const label=document.createElement('b');label.textContent=title
+      const count=document.createElement('strong');count.textContent=list.length+'구절'
+      head.append(label,count);card.append(head)
+      if(kind>=0){
+        const total=list.reduce((n,m)=>n+(state.stats[m.id][kind===0?'translationWords':'highlightedWords']?.length||tokens({en:excerpt(m)}).length),0)
+        const info=document.createElement('small');info.textContent='표시한 단어 '+total+'개 (전체 표시 포함)';card.append(info)
+      }
+      for(const m of list){
+        const b=document.createElement('button');b.className='weaknessEntry'
+        paintMarkedWords(m,b,null)
+        b.onclick=()=>reviewHome(3,kind,m.id)
+        card.append(b)
+      }
+      if(!list.length){const empty=document.createElement('p');empty.className='info';empty.textContent='등록된 구절 없음';card.append(empty)}
+      body.append(card)
+    }
+    return
+  }
+  const all=wrongCards(), eligible=all.filter(m=>!state.stats[m.id]?.reviewExcluded),excluded=all.filter(m=>state.stats[m.id]?.reviewExcluded)
+  body.innerHTML='<article class="dueCard"><small>오답 재시험 대상</small><h2>'+eligible.length+'구절</h2><button id="dueStart" class="blue wideStudy" '+(!eligible.length?'disabled':'')+'>오답 재시험 시작</button></article>'
+  click('dueStart',()=>beginStudy(eligible.map(m=>({parts:[m]})),false,true))
   if(excluded.length){
-    const list=document.createElement('details')
-    list.id='excludedReview'
-    list.innerHTML='<summary>복습 제외 · '+excluded.length+'구절</summary>'
+    const list=document.createElement('details');list.id='excludedReview';list.innerHTML='<summary>재시험 제외 · '+excluded.length+'구절</summary>'
     for(const m of excluded){
       const row=document.createElement('p');row.className='row'
       const label=document.createElement('span');label.textContent=excerpt(m)
-      const button=document.createElement('button');button.textContent='다시 포함'
-      button.onclick=()=>toggleReviewExcluded(m)
+      const button=document.createElement('button');button.textContent='다시 포함';button.onclick=()=>toggleReviewExcluded(m)
       row.append(label,button);list.append(row)
     }
     body.append(list)
@@ -193,57 +196,76 @@ function reviewHome(tab=0){
     body.insertAdjacentHTML('beforeend','<button id="savedRanges" class="wideStudy">저장한 A–B 구간</button>')
     click('savedRanges',()=>{reviewType=0;reviewHome(2)})
   }
-  if(next){
-    const t=new Date();t.setHours(24,0,0,0)
-    let start=now
-    const dates=['오늘 남은 시간','내일','이후 이틀'].map((label,i)=>{
-      if(i)t.setDate(t.getDate()+(i===1?1:2))
-      const n=future.filter(m=>time(m)>start&&time(m)<=+t).length;start=+t
-      return '<p class="row">'+label+'<b>'+n+'구절</b></p>'
-    })
-    body.insertAdjacentHTML('beforeend','<article><b>복습 예정</b>'+dates.join('')+'</article>')
-    setTimeout(()=>{if(page===1&&body.isConnected)reviewHome()},Math.min(2147483647,time(next)-now+100))
-  }
-  const flagged=reviewCards(), slow=flagged.filter(m=>state.stats[m.id]?.translationBlocked)
-  const unheard=flagged.filter(m=>state.stats[m.id]?.highlightedWords?.length)
-  const wordCount=unheard.reduce((n,m)=>n+state.stats[m.id].highlightedWords.length,0)
-  body.insertAdjacentHTML('beforeend','<article><b>취약점</b><button class="wideStudy" id="slowReview">바로 직역 안 됨 · '+slow.length+'구절</button><button class="wideStudy" id="unheardReview">안들린부분체크 · '+unheard.length+'구절 · '+wordCount+'단어</button></article>')
-  click('slowReview',()=>{wrongReason=0;reviewHome(3)})
-  click('unheardReview',()=>{wrongReason=1;reviewHome(3)})
 }
-function stripLegacyDiagnostics(stats){
+// Migrate membership before discarding legacy counts and scheduling fields.
+function migrateStats(stats){
   let changed=false
   for(const s of Object.values(stats||{})){
-    for(const h of [...(s.history||[]),s.lastWrong].filter(Boolean)){
-      for(const key of ['heard','understanding','reasons'])if(key in h){delete h[key];changed=true}
+    if('total' in s||'wrong' in s||'history' in s||'stage' in s||'dueAt' in s||'lastWrong' in s||'wrongExcluded' in s){
+      if(s.tested==null)s.tested=!!(s.total||s.history?.length)
+      if(s.firstOK==null&&s.total&&s.history?.length===s.total)s.firstOK=s.history.at(-1).ok
+      if(s.lastResult==null&&typeof s.history?.[0]?.ok==='boolean')s.lastResult=s.history[0].ok
+      if(s.wrongActive==null)s.wrongActive=!!(s.wrong>0&&!s.wrongExcluded)
+      if(s.wrongActive&&s.wrongAt==null)s.wrongAt=s.lastWrong?.time||s.history?.find(h=>!h.ok)?.time||0
+      for(const k of ['total','wrong','history','stage','dueAt','lastWrong','wrongExcluded'])delete s[k]
+      changed=true
     }
+    if(s.highlightedWords?.length&&s.pronunciationBlocked==null){s.pronunciationBlocked=true;changed=true}
   }
   return changed
 }
-function translationCheck(m,box,afterSave){
-  box.innerHTML='<label class="translationCheck"><input type="checkbox" data-translation-blocked> 바로 직역 안 됨</label>'
-  const input=box.querySelector('input')
-  input.checked=!!state.stats[m.id]?.translationBlocked
-  input.dataset.translationId=m.id
-  input.onchange=async()=>{
-    const stats=state.stats[m.id]
-    if(!stats)return
-    const before=stats.translationBlocked
-    const checked=input.checked
-    input.disabled=true
-    stats.translationBlocked=checked
-    try{
-      await save()
-      for(const other of document.querySelectorAll('[data-translation-blocked]'))if(other.dataset.translationId===m.id)other.checked=checked
-      afterSave?.(checked)
-    }catch{
-      if(before===undefined)delete stats.translationBlocked;else stats.translationBlocked=before
-      input.checked=!!before
-    }finally{input.disabled=false}
-  }
+const markFields={sound:['pronunciationBlocked','highlightedWords'],meaning:['translationBlocked','translationWords']}
+function paintMarkedWords(m,host,mode,onWord,classes=[]){
+  const s=state.stats[m.id]||{}
+  const has=(kind,i)=>{const [flag,words]=markFields[kind];return !!s[flag]&&(!s[words]?.length||s[words].includes(i))}
+  host.replaceChildren()
+  tokens({en:excerpt(m)}).forEach((word,i)=>{
+    if(i)host.append(' ')
+    const w=document.createElement(mode?'button':'span')
+    w.className='reviewWord '+(classes[i]||'')
+    w.textContent=word
+    w.classList.toggle('markSound',has('sound',i))
+    w.classList.toggle('markMeaning',has('meaning',i))
+    if(mode){w.type='button';w.dataset.highlightWord=String(i);w.setAttribute('aria-pressed',String(s[markFields[mode][1]]?.includes(i)||false));w.onclick=()=>onWord(i)}
+    host.append(w)
+  })
 }
-function reviewTranslationChanged(checked){
-  if(wrongReason===0&&!checked)review(!$('reviewPicker').hidden)
+function markControls(m,box,wordsHost,classes=[]){
+  let mode=null,busy=false
+  box.className='markControls'
+  box.innerHTML='<div class="markTools"><button data-mark="meaning">해석안됨</button><button data-clear="meaning" aria-label="해석 표시 지우기">×</button><button data-mark="sound">발음모름</button><button data-clear="sound" aria-label="발음 표시 지우기">×</button></div>'
+  function render(){
+    const s=state.stats[m.id]||{}
+    for(const kind of Object.keys(markFields)){
+      const b=box.querySelector('[data-mark="'+kind+'"]'),clear=box.querySelector('[data-clear="'+kind+'"]')
+      b.setAttribute('aria-pressed',String(!!s[markFields[kind][0]]));b.classList.toggle('editing',mode===kind)
+      clear.hidden=!s[markFields[kind][0]]
+      b.disabled=clear.disabled=busy
+    }
+    paintMarkedWords(m,wordsHost,mode,i=>{if(!busy)update(mode,'word',i)},classes)
+  }
+  async function update(kind,action,i){
+    if(busy)return
+    const s=state.stats[m.id]??={},[flag,words]=markFields[kind]
+    const before={...s},oldMode=mode
+    if(action==='clear'){delete s[flag];delete s[words];if(mode===kind)mode=null}
+    else if(action==='word'){
+      const next=new Set(s[words]||[]);if(next.has(i))next.delete(i);else next.add(i)
+      s[flag]=true;s[words]=[...next].sort((a,b)=>a-b)
+    }else{
+      mode=mode===kind?null:kind
+      if(!s[flag])s[flag]=true
+      else{render();return}
+    }
+    busy=true;render()
+    try{await save()}catch{state.stats[m.id]=before;mode=oldMode}
+    finally{busy=false;if(box.isConnected)render()}
+  }
+  for(const kind of Object.keys(markFields)){
+    box.querySelector('[data-mark="'+kind+'"]').onclick=()=>update(kind,'mode')
+    box.querySelector('[data-clear="'+kind+'"]').onclick=()=>update(kind,'clear')
+  }
+  render()
 }
 function noteKey(n){return JSON.stringify([n.lid,n.start,n.end,n.indices])}
 function mergeNotes(current,incoming,known){
@@ -285,7 +307,7 @@ function notebook(){
       const term=phraseOf(m,n.indices)
       if(![term,n.meaning,n.memo].join(' ').toLowerCase().includes($('studySearch').value.toLowerCase().trim()))continue
       const item=document.createElement('article')
-      item.innerHTML='<div class="row"><button class="termOpen">'+esc(term)+'</button></div><p>'+esc(n.meaning||n.memo||excerpt(m))+'</p><div class="row"><small>구절 오답 '+(state.stats[m.id]?.wrong||0)+'회</small><button>▶ 구절 듣기</button></div>'
+      item.innerHTML='<div class="row"><button class="termOpen">'+esc(term)+'</button></div><p>'+esc(n.meaning||n.memo||excerpt(m))+'</p><div class="row"><small>'+(state.stats[m.id]?.wrongActive?'오답 구절':'')+'</small><button>▶ 구절 듣기</button></div>'
       const [edit,play]=item.querySelectorAll('button')
       edit.onclick=()=>editNote(m,n,true)
       play.onclick=()=>playNote(m,play)

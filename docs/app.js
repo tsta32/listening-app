@@ -1100,7 +1100,7 @@ function setReviewMode(mode){
   reviewSpeed()
 }
 let reviewHidden = false, reviewTranslation = true
-let reviewHighlightMode=false, reviewHighlightBusy=false
+
 function stopReview() {
   reviewVersion++
   reviewAudio.pause()
@@ -1137,61 +1137,12 @@ function paintReview() {
     $('reviewPlay').ariaLabel = reviewAudio.paused ? '재생' : '일시정지'
   }
 }
-function renderReviewWords(m){
-  const host=$('reviewText')
-  if(!m||!wrongPracticeActive||m.start<0){
-    host.textContent=m?excerpt(m):''
-    return
-  }
-  const highlighted=new Set(state.stats[m.id]?.highlightedWords||[])
-  const words=tokens(source(m)).slice(m.start,m.end+1)
-  host.replaceChildren()
-  words.forEach((word,i)=>{
-    if(i)host.append(' ')
-    const w=document.createElement(reviewHighlightMode?'button':'span')
-    w.className='reviewWord'
-    w.textContent=word
-    w.classList.toggle('highlighted',highlighted.has(i))
-    if(reviewHighlightMode){
-      w.type='button'
-      w.dataset.highlightWord=String(i)
-      w.setAttribute('aria-pressed',String(highlighted.has(i)))
-    }
-    host.append(w)
-  })
-}
-async function toggleReviewHighlight(e){
-  const b=e.target.closest('[data-highlight-word]')
-  if(!b||!reviewHighlightMode||!wrongPracticeActive||reviewHighlightBusy||reviewHidden||!currentMark)return
-  const m=currentMark, stats=state.stats[m.id], i=Number(b.dataset.highlightWord)
-  if(!stats||!Number.isInteger(i)||i<0||i>m.end-m.start)return
-  const before=stats.highlightedWords, next=new Set(before||[])
-  if(next.has(i))next.delete(i);else next.add(i)
-  stats.highlightedWords=[...next].sort((a,b)=>a-b)
-  b.classList.toggle('highlighted',next.has(i))
-  b.setAttribute('aria-pressed',String(next.has(i)))
-  reviewHighlightBusy=true
-  try{await save()}
-  catch{
-    if(before===undefined)delete stats.highlightedWords;else stats.highlightedWords=before
-    if(currentMark===m&&wrongPracticeActive)renderReviewWords(m)
-  }finally{reviewHighlightBusy=false}
-}
-$('reviewText').onclick=toggleReviewHighlight
-click('reviewHighlight',()=>{
-  if(!currentMark||!wrongPracticeActive||reviewHidden)return
-  reviewHighlightMode=!reviewHighlightMode
-  renderReviewWords(currentMark)
-  reviewDisplay()
-})
 function reviewDisplay() {
   $('reviewFold').setAttribute('aria-checked',String(!reviewHidden))
   on('reviewFold',!reviewHidden)
   on('reviewKo',reviewTranslation)
   $('reviewText').hidden = reviewHidden
-  $('reviewHighlight').hidden=!wrongPracticeActive||reviewHidden||!currentMark||currentMark.start<0
-  on('reviewHighlight',reviewHighlightMode)
-  $('reviewHighlight').setAttribute('aria-pressed',String(reviewHighlightMode))
+  $('reviewMarks').hidden=!wrongPracticeActive||reviewHidden||!currentMark||currentMark.start<0
   $('reviewLiteral').hidden = reviewHidden || !reviewTranslation
   $('reviewKo').hidden = !$('reviewLiteral').textContent
 }
@@ -1226,16 +1177,14 @@ function reviewList() {
     b.dataset.review=i
     b.setAttribute('aria-pressed',String(m===currentMark))
     const stats=state.stats[m.id]
-    b.textContent=(i+1)+' · '+excerpt(m)+(wrongPracticeActive?' · 오답 '+stats.wrong+'회':'')
+    b.textContent=(i+1)+' · '+excerpt(m)
     if(!wrongPracticeActive){list.append(b);return}
     const item=document.createElement('div');item.className='wrongListEntry'
-    const editor=document.createElement('div')
-    translationCheck(m,editor,reviewTranslationChanged)
     const action=document.createElement('button')
     action.className='reviewExcludeBtn'
     action.textContent=stats.reviewExcluded?'복습에 다시 포함':'복습에서 제외'
     action.onclick=()=>toggleReviewExcluded(m,true)
-    item.append(b,editor,action);list.append(item)
+    item.append(b);if(stats.wrongActive)item.append(action);list.append(item)
   })
 }
 function togglePicker(open) {
@@ -1249,10 +1198,10 @@ async function selectReview(m, autoplay = false) {
   currentMark = m
   const version = reviewVersion
   $('reviewControls').hidden = $('reviewScript').hidden = !m
-  $('checkList').textContent = (wrongPracticeActive?(['바로 직역 안 됨','안들린부분체크'][wrongReason]||'오답 목록')+' · ':'저장 구간 · ') + (m ? reviewItems.indexOf(m)+1 : 0) + '/' + reviewItems.length
+  $('checkList').textContent = (wrongPracticeActive?(['해석안됨','발음모름'][wrongReason]||'오답 목록')+' · ':'저장 구간 · ') + (m ? reviewItems.indexOf(m)+1 : 0) + '/' + reviewItems.length
   $('reviewCategory').textContent = wrongPracticeActive?(['직역 집중 연습','청취 집중 연습'][wrongReason]||'오답 집중 연습'):'저장 구간'
   const exclusion=$('reviewExclude')
-  exclusion.hidden=!m||!wrongPracticeActive
+  exclusion.hidden=!m||!wrongPracticeActive||!state.stats[m.id]?.wrongActive
   exclusion.textContent=m&&state.stats[m.id]?.reviewExcluded?'복습에 다시 포함':'복습에서 제외'
   togglePicker(!m)
   if (!m) {
@@ -1266,19 +1215,18 @@ async function selectReview(m, autoplay = false) {
   }
   const length = m.b-m.a
   $('reviewTitle').textContent = library().find(p => p.id === m.pid)?.title || '복습'
-  renderReviewWords(m)
+  if(wrongPracticeActive)markControls(m,$('reviewMarks'),$('reviewText'));else $('reviewText').textContent=excerpt(m)
   $('reviewLiteral').textContent = reviewMeaning(m)
-  $('reviewInfo').textContent = dueLabel(state.stats[m.id]) + ' · 오답 ' + (state.stats[m.id]?.wrong || 0) + '회'
+  $('reviewInfo').textContent = studyLabel(state.stats[m.id])
   $('wrongContext').hidden=!wrongPracticeActive
   $('wrongFullText').textContent=wrongPracticeActive?source(m).en:''
   $('wrongFullKo').textContent=wrongPracticeActive?source(m).ko:''
   $('wrongContext').querySelector('details').open=false
   if(wrongPracticeActive){
-    const stats=state.stats[m.id],h=lastMistake(stats)
-    $('reviewInfo').textContent='누적 오답 '+stats.wrong+'회'+(h?' · '+attemptLabel(h).replace(' · 복습 등록',''):'')+(stats.highlightedWords?.length?' · 안 들린 단어 '+stats.highlightedWords.length+'개':'')
-    $('reviewScript').querySelector('[data-task=dismiss-wrong]').hidden=!stats.wrong
-    translationCheck(m,$('reviewTranslationFlag'),reviewTranslationChanged)
-    $('reviewScript').querySelector('[data-task=restore-wrong]').hidden=!stats.wrongExcluded
+    const stats=state.stats[m.id]
+    $('reviewInfo').textContent=stats.wrongActive?'오답 목록 등록':''
+    $('reviewScript').querySelector('[data-task=dismiss-wrong]').hidden=!stats.wrongActive
+
   }
   $('reviewScript').querySelector('[data-task=test]').hidden = wrongPracticeActive||m.start < 0
   $('reviewScript').querySelector('[data-task=remove]').hidden=wrongPracticeActive
@@ -1306,7 +1254,7 @@ async function selectReview(m, autoplay = false) {
   }
 }
 function review(keepPicker=false) {
-  reviewItems = wrongPracticeActive?(wrongReason===0?reviewCards().filter(m=>state.stats[m.id]?.translationBlocked):wrongReason===1?reviewCards().filter(m=>state.stats[m.id]?.highlightedWords?.length):wrongCards(wrongReason===-2)):state.marks.filter(m => [
+  reviewItems = wrongPracticeActive?weaknessCards(wrongReason):state.marks.filter(m => [
     m.full == null, m.full === true, state.stars.includes(m.id), m.full === false
   ][reviewType])
   selectReview(reviewItems.includes(currentMark) ? currentMark : reviewItems[0])
@@ -1374,7 +1322,7 @@ $('reviewScript').onclick = async e => {
     const task = e.target.dataset.task
     if (!task) return
     const m = currentMark
-    if(['dismiss-wrong','restore-wrong'].includes(task))return changeWrong(m,task)
+    if(task==='dismiss-wrong')return changeWrong(m,task)
     if(task==='terms')return editNote(m,null,true)
     if(task==='whole'){
       reviewAudio.pause()
@@ -1415,7 +1363,6 @@ $('reviewScript').onclick = async e => {
       return
     }
 }
-const intervals = [1, 3, 7, 15, 30, 60, 120, 240, 360]
 let filterMode = 'all'
 const recordSpeech = (function (root) {
   const seconds = 20,
@@ -1793,7 +1740,7 @@ function askLoop(m,context=true,term='',note=null) {
       const data = await res.json()
       const a = data.content?.[0]?.text ?? data.choices?.[0]?.message?.content
       if (!res.ok || typeof a !== 'string' || !a.trim()) throw Error()
-      const s = (state.stats[m.id] ??= { wrong: 0, total: 0 })
+      const s = (state.stats[m.id] ??= {})
       s.questions = [{ q: question, a, ...(!context?{selection:promptSource}:{}) }, ...(s.questions || [])].slice(0, 20)
       if(note){
         const copy=document.createElement('button')
@@ -1879,37 +1826,12 @@ async function record(grade, expected) {
   }
 }
 
-function dueLabel(s) {
-  if (!s?.dueAt) return '미학습'
-  return (
-    (s.stage || 0) +
-    '단계 · ' +
-    (s.dueAt <= Date.now()
-      ? '복습 가능'
-      : new Date(s.dueAt).toLocaleString('ko-KR', {
-          month: 'numeric',
-          day: 'numeric',
-          hour: '2-digit',
-          minute: '2-digit',
-        }))
-  )
-}
-function recordAnswer(m, ok, time) {
-  const s = (state.stats[m.id] ??= { wrong: 0, total: 0 })
-  if(!s.lastWrong)s.lastWrong=s.history?.find(h=>!h.ok)
-  if(!s.total)s.firstOK=ok
-  s.total++
-  if (!ok) {
-    s.wrong++
-    s.wrongExcluded=false
-    s.stage = 0
-    s.dueAt = time + 900000
-  } else if (!s.dueAt || s.dueAt <= time) {
-    s.stage = Math.min(9, (s.stage || 0) + 1)
-    s.dueAt = time + intervals[s.stage - 1] * 86400000
-  }
-  s.history = [{ time, ok }, ...(s.history || [])].slice(0, 20)
-  if(!ok)s.lastWrong={...s.history[0]}
+function studyLabel(s){return s?.wrongActive?'오답 목록 등록':s?.tested?'학습 완료':'미학습'}
+function recordAnswer(m,ok,time){
+  const s=state.stats[m.id]??={}
+  if(!s.tested)s.firstOK=ok
+  s.tested=true;s.lastResult=ok
+  if(!ok){s.wrongActive=true;s.wrongAt=time}
   return save()
 }
 // Stable line IDs also cover previously saved packs without a blank field.
@@ -2181,9 +2103,9 @@ function chunkAttempt(m) {
       added = false
     }
     const current=state.stats[m.id]||{}
-    const retained=Object.fromEntries(['questions','translationBlocked','highlightedWords'].filter(k=>current[k]!=null).map(k=>[k,current[k]]))
+    const retained=Object.fromEntries(['questions','translationBlocked','translationWords','pronunciationBlocked','highlightedWords'].filter(k=>current[k]!=null).map(k=>[k,current[k]]))
     if (baseline || Object.keys(retained).length)
-      state.stats[m.id] = { ...(baseline || {wrong:0,total:0}), ...retained }
+      state.stats[m.id] = { ...(baseline || {}), ...retained }
     else delete state.stats[m.id]
     await recordAnswer(m,ok,time)
     savedVerdict = verdictKey
@@ -2198,9 +2120,9 @@ function renderChunkQuiz(group, count, due, fav) {
   const whole = {id:'whole:'+line.id, line}
   paper.innerHTML = `
   <div class="row"><button class="blue" id="listen">${singleUnit?'▶ 구절 듣기':'▶ 문장 듣기'}</button><select id="studySpeed" aria-label="시험 배속">${[.5,.625,.75,.875,1,1.25].map(x=>'<option '+(x===studySpeed?'selected':'')+' value="'+x+'">'+x+'×</option>').join('')}</select><span>${q+1} / ${count}</span></div>
+  <div id="chunkRows"></div>
   <div class="row chunkQuizTop"><button id="chunkQuizKo" aria-pressed="${chunkQuizTranslation}">해석 표시</button>${singleReview?'<button id="studyRamp" aria-pressed="false">자동 배속</button>':''}
   <span id="chunkProgress" role="status">0 / ${group.parts.length}줄 채점</span></div>
-  <div id="chunkRows"></div>
   <details id="chunkVoice" class="info"><summary>녹음 · 음성 키</summary>
   <p id="chunkVoiceTarget"></p><button id="mic">말하기</button><button id="discard" hidden>취소</button>
   <fieldset id="voiceOptions" class="info" style="border:none;padding:0;min-width:0"><input hidden type="password" autocomplete="off" id="voiceCode" placeholder="메모리앱 음성 전용 키"></fieldset>
@@ -2216,11 +2138,10 @@ function renderChunkQuiz(group, count, due, fav) {
     box.innerHTML = `
       <div class="chunkQuizActions">
         <button data-row-listen aria-label="${i+1}번째 줄 듣기" disabled>▶ 줄 듣기</button>
-        <button data-row-mic aria-label="${i+1}번째 줄 말하기" disabled>말하기</button>
       </div>
       <div class="english chunkQuizWords">${clozePrompt({en:expected},[{start:0,end:words.length-1}])}</div>
       <p class="chunkQuizMeaning" hidden>${esc(reviewMeaning(m))}</p>
-      <div class="chunkQuizFoot"><span data-row-status class="info">구간 준비 중…</span><button class="blue" data-row-submit disabled>제출</button></div>
+      <div class="chunkQuizFoot"><span data-row-status class="info">구간 준비 중…</span><button data-row-mic aria-label="${i+1}번째 줄 말하기" disabled>말하기</button><button class="blue" data-row-submit disabled>제출</button></div>
       <div data-row-result hidden></div>`
     $('chunkRows').append(box)
     return {m,i,expected,words,box,fields:[...box.querySelectorAll('.part')],ready:false,unavailable:false,graded:false,attempt:null,busy:false}
@@ -2267,10 +2188,10 @@ function renderChunkQuiz(group, count, due, fav) {
       showMeaning()
       row.graded = true
       row.box.dataset.verdict = ok?'correct':'wrong'
-      status(row,attemptLabel(state.stats[row.m.id]?.history?.[0]))
+      status(row,attemptLabel(ok))
       result.querySelector('[data-row-manual="true"]').hidden = ok
       result.querySelector('[data-row-manual="false"]').hidden = !ok
-      translationCheck(row.m,result.querySelector('[data-translation]'))
+      markControls(row.m,result.querySelector('[data-translation]'),button(row,'.chunkQuizWords'),row.wordClasses)
       progress()
       if(first&&active===row){
         const next=nextOpen(row)
@@ -2303,7 +2224,8 @@ function renderChunkQuiz(group, count, due, fav) {
     const pass = voiceAnswer ? !!norm(answer) && norm(answer)===norm(row.expected) : matches.every(Boolean)
     row.attempt = chunkAttempt(row.m)
     button(row,'[data-row-submit]').hidden = true
-    button(row,'[data-row-mic]').disabled = true
+    button(row,'[data-row-mic]').hidden = true
+    row.wordClasses=row.words.map((w,i)=>(voiceAnswer?pass:matches[i])?'chunkWordRight':'chunkWordWrong')
     row.fields.forEach((f,i) => {
       const word = document.createElement('strong')
       word.textContent = row.words[i].replace(/[.,!?;:]+$/,'')
@@ -2416,7 +2338,7 @@ function renderChunkQuiz(group, count, due, fav) {
       listenButton.disabled=micButton.disabled=submitButton.disabled=false
       if(active?.graded&&!row.graded)setActive(row)
       const previous=state.stats[m.id]
-      status(row,'오답 '+(previous?.wrong||0)+'회 · '+dueLabel(previous))
+      status(row,studyLabel(previous))
     }).catch(()=>{
       if (!live()) return
       row.unavailable=true
@@ -2443,7 +2365,7 @@ function quiz() {
   const all = cloze
     ? phraseCards()
     : chunks ? chunkGroups() : state.marks.filter(quizMark)
-  const due = (m) => (state.stats[m.id]?.dueAt || 0) <= Date.now()
+  const due = (m) => !!state.stats[m.id]?.wrongActive&&!state.stats[m.id]?.reviewExcluded
   const fav = (m) => state.stars.includes(m.id)
   const dueItem = m => chunks ? m.parts.some(due) : due(m)
   const favItem = m => chunks ? m.parts.some(fav) : fav(m)
@@ -2466,7 +2388,7 @@ function quiz() {
         '</p>'
       : '') +
     '<div class="filters">' +
-    ['전체 ' + all.length, '지금 복습 ' + all.filter(dueItem).length]
+    ['전체 ' + all.length, '오답 ' + all.filter(dueItem).length]
       .map(
         (label, i) =>
           '<button data-mode="' +
@@ -2505,7 +2427,7 @@ function quiz() {
           ? chunks ? '직독직해와 음원이 준비된 문장이 없어요.' : '체크한 문장이 없어요.'
           : '단어를 지정한 구간이 없어요.'
         : filterMode === 'due'
-          ? '지금 복습할 항목을 모두 마쳤어요.'
+          ? '오답 항목이 없어요.'
           : '출제할 항목이 없어요.') +
       '</p>'
     return
@@ -2535,8 +2457,7 @@ function quiz() {
         }).join(' ')
   $('paper').innerHTML = `
  <div class="row"><button class="blue" id="listen">▶ 문장 듣기</button><span>${q + 1} / ${pool.length}</span></div>
- <details class="info"><summary>오답 ${s?.wrong || 0}회 · ${dueLabel(s)}</summary>총 ${s?.total || 0}회 · 최근 20회 표시
- ${(s?.history || []).map((h) => '<div>' + new Date(h.time).toLocaleString('ko-KR') + ' · ' + (h.ok ? '정답' : '오답') + '</div>').join('')}</details>
+ <p class="info">${studyLabel(s)}</p>
  <div class="english">${prompt}</div>
  <div id="entry"><textarea id="answer" rows="2" enterkeyhint="done" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" placeholder="${dictation ? '문장 전체' : '빈칸에 들어갈 표현'} 입력"></textarea>
  <div class="row"><button id="mic">말하기</button><button class="blue" id="grade">${cloze ? '제출' : '정답 확인'}</button></div><button id="discard" hidden>취소</button><fieldset id="voiceOptions" class="info" style="border:none;padding:0;min-width:0"><input hidden type="password" autocomplete="off" id="voiceCode" placeholder="메모리앱 음성 전용 키"></fieldset></div><div id="take"></div>

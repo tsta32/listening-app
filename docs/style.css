@@ -865,3 +865,21 @@ dialog {border-color:#345775}
 .translationCheck {display:flex;align-items:center;gap:10px;min-height:48px;padding:10px 12px;margin:9px 0;background:#17354a;border-radius:11px;font-weight:750;cursor:pointer}
 .translationCheck input {width:22px;height:22px;flex:none;accent-color:#21dfd7}
 .translationCheck:has(:checked){background:#104955;color:#86fff5}
+
+#reviewHome > .studyTabs{grid-template-columns:repeat(4,minmax(0,1fr));gap:3px}
+#reviewHome > .studyTabs button{font-size:12px;white-space:nowrap;padding-inline:3px;min-width:0}
+.markTools{display:flex;gap:5px;flex-wrap:wrap;margin:8px 0}
+.markTools button[data-mark]{flex:1;min-width:100px;font-weight:750;min-height:44px}
+.markTools button[data-mark=meaning]{border:1px solid #b9a0fa;color:#d0baff}
+.markTools button[data-mark=sound]{border:1px solid #ffe078;color:#ffe078}
+.markTools button[data-mark=meaning][aria-pressed=true]{background:#bda0f7;color:#231d35}
+.markTools button[data-mark=sound][aria-pressed=true]{background:#ffe078;color:#20251c}
+.markTools button.editing{outline:2px solid #fff;outline-offset:1px}
+.markTools button[data-clear]{min-width:32px;padding:4px}
+.reviewWord, #paper .reviewWord{display:inline;padding:1px 2px;min-height:0;min-width:0;border:0;border-radius:4px;background:transparent;box-shadow:none;font:inherit;line-height:inherit;overflow-wrap:anywhere}
+.reviewWord.markMeaning,#paper .reviewWord.markMeaning,#reviewText .reviewWord.markMeaning{background:#c4a5fb;color:#211936}
+.reviewWord.markSound,#paper .reviewWord.markSound,#reviewText .reviewWord.markSound{background:#ffe078;color:#222a35}
+.reviewWord.markMeaning.markSound,#paper .reviewWord.markMeaning.markSound,#reviewText .reviewWord.markMeaning.markSound{background:linear-gradient(to bottom,#c4a5fb 0 50%,#ffe078 50%);color:#211936}
+.weaknessEntry{width:100%;text-align:left;margin-top:7px;white-space:normal}
+#paper .chunkQuizFoot{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end}
+#paper .chunkQuizFoot [data-row-status]{margin-right:auto}

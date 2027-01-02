@@ -96,7 +96,6 @@
       <section id="review" hidden><h1>복습</h1><div id="reviewHome"></div><div id="manualReview" hidden>
         <article class="player">
           <div class="row"><span id="reviewCategory">직독직해</span><button id="checkList" aria-expanded="false">복습 목록</button></div>
-          <select id="reviewWrongFilter" aria-label="오답 원인" hidden></select>
           <div id="reviewPicker" hidden>
             <div id="list"></div>
           </div>
@@ -117,9 +116,9 @@
           </div>
         </article>
         <article id="reviewScript" hidden>
-          <div class="row reviewScriptTools"><button id="reviewFold" role="switch">스크립트</button><button id="reviewKo">해석</button><button id="reviewRamp">자동 배속</button><button id="reviewHighlight" aria-pressed="false" hidden>안들린부분체크</button></div>
-          <div id="reviewText" class="english"></div><p id="reviewLiteral" class="info"></p>
-          <small id="reviewInfo"></small><div id="wrongContext" hidden><div id="reviewTranslationFlag"></div><details><summary>전체 문장 보기</summary><div id="wrongFullText" class="english"></div><p id="wrongFullKo"></p></details><div class="row"><button data-task="whole">▶ 전체 문장 듣기</button><button data-task="terms">단어·구문 정리</button></div><div class="wrongActions"><button data-task="dismiss-wrong">오답 해제</button><button data-task="restore-wrong" hidden>오답 복원</button></div></div>
+          <div class="row reviewScriptTools"><button id="reviewFold" role="switch">스크립트</button><button id="reviewKo">해석</button><button id="reviewRamp">자동 배속</button></div>
+          <div id="reviewMarks" hidden></div><div id="reviewText" class="english"></div><p id="reviewLiteral" class="info"></p>
+          <small id="reviewInfo"></small><div id="wrongContext" hidden><details><summary>전체 문장 보기</summary><div id="wrongFullText" class="english"></div><p id="wrongFullKo"></p></details><div class="row"><button data-task="whole">▶ 전체 문장 듣기</button><button data-task="terms">단어·구문 정리</button></div><div class="wrongActions"><button data-task="dismiss-wrong">오답 해제</button></div></div>
           <div class="row reviewActions"><button data-task="test">시험</button><button data-task="open">연습에서 보기</button><button data-task="remove">구간 삭제</button></div>
           <button data-task="ask">AI 질문 · 이력</button>
         </article>

@@ -175,7 +175,7 @@ async function init() {
     stats: {},
     last: 'sample0',
   }
-  if (!local || stripLegacyDiagnostics(state.stats)) await save()
+  if (!local || migrateStats(state.stats)) await save()
   await loadPack(state.last, state.position || 0)
   updateManage()
 }

@@ -977,88 +977,10 @@ function comprehension(line,targets,pack,work){
           const b=document.createElement('button');b.textContent='단어 선택 · '+excerpt(m)
           b.onclick=()=>editNote(m,null,true)
           const flag=document.createElement('div')
-          result.append(b,flag);translationCheck(m,flag)
+          const words=document.createElement('p');result.append(b,words,flag);markControls(m,flag,words)
         }
       }catch{toast('저장 실패 · 다시 시도하세요.')}
       finally{btn.disabled=false}
     })
   })
-}
-function reviewPlan(due){
-  const groups=[],used=new Set(),byLine=new Map(chunkGroups().map(g=>[g.parts[0].lid,g.parts]))
-  const stage=m=>state.stats[m.id]?.stage||0
-  for(const m of due){
-    if(used.has(chunkKey(m)))continue
-    const parts=byLine.get(m.lid)||[m]
-    let targets=[m],level=stage(m)
-    const same=x=>x.lid===m.lid&&!!x.variant===!!m.variant&&!used.has(chunkKey(x))
-    if(level>=4)targets=due.filter(x=>same(x)&&stage(x)>=4)
-    else if(level>=2&&parts.length>1){
-      const idx=parts.findIndex(x=>x.id===m.id)
-      const spans=expandedSpans(source(m),parts)
-      const span=spans.find(a=>a.includes(idx))||[idx]
-      targets=span.map(i=>parts[i]).filter(x=>x&&same(x)&&stage(x)>=2&&stage(x)<4&&due.some(d=>d.id===x.id))
-      if(!targets.length)targets=[m]
-    }
-    targets.sort((a,b)=>a.start-b.start)
-    targets.forEach(x=>used.add(chunkKey(x)))
-    groups.push({parts:targets,level})
-  }
-  return groups
-}
-function expandedSpans(line,parts){
-  const custom={hd0:[[0,1,2],[3,4]],hd1:[[0],[1,2],[3,4]],hd2:[[0,1],[2],[3,4]],hd3:[[0,1],[2,3,4]],hd4:[[0,1,2],[3,4]],hd5:[[0,1,2],[3,4]],hd6:[[0,1,2],[3,4]],hd7:[[0,1],[2,3,4]],hd8:[[0,1],[2,3]],hd9:[[0],[1,2],[3,4]]}
-  if(custom[line.id]?.flat().length===parts.length)return custom[line.id]
-  const spans=[]
-  for(let i=0;i<parts.length;i+=2)spans.push(i+1<parts.length?[i,i+1]:[i])
-  if(spans.length>1&&spans.at(-1).length===1){const last=spans.pop();spans.at(-1).push(...last)}
-  return spans
-}
-async function expandedQuiz(targets,session){
-  const host=$('paper'),first=targets[0]
-  const parts=chunkGroups().find(g=>g.parts[0].lid===first.lid)?.parts||targets
-  const idx=parts.findIndex(x=>x.id===first.id)
-  const span=expandedSpans(source(first),parts).find(a=>a.includes(idx))
-  const combined=span?span.map(i=>parts[i]):targets
-  const clip={...first,id:'linked:'+first.id,start:combined[0].start,end:combined.at(-1).end,a:null,b:null}
-  host.innerHTML='<p>연결 듣기 · '+(session.index+1)+' / '+session.ids.length+'</p><button class="blue wideStudy" id="linkedPlay" disabled>▶ 연결 구절 듣기 · 1×</button><p class="info">한 번에 듣고 구절별로 입력하세요. 복습 기한이 된 줄만 채점해요.</p><div id="linkedRows"></div><button id="linkedGrade" class="blue wideStudy" disabled>제출</button>'
-  const boxes=combined.map(m=>{
-    const box=document.createElement('div')
-    box.className='english chunkQuizRow'
-    const words=tokens({en:excerpt(m)})
-    box.innerHTML='<small>'+(targets.some(x=>x.id===m.id)?'복습':'연결 연습')+'</small><div>'+clozePrompt({en:excerpt(m)},[{start:0,end:words.length-1}])+'</div>'
-    $('linkedRows').append(box)
-    return {box,words,fields:[...box.querySelectorAll('.part')],target:targets.find(x=>x.id===m.id),m}
-  })
-  const fields=boxes.flatMap(b=>b.fields)
-  setupWordFields(fields,()=>$('linkedGrade')?.click())
-  try{await Promise.all([clip,...targets].map(prepareChunk))}catch{if(host.isConnected)toast('구절 음원을 확인하세요.');return}
-  if(!host.isConnected)return
-  const play=$('linkedPlay'),grade=$('linkedGrade')
-  play.disabled=grade.disabled=false
-  play.onclick=()=>listen(clip,play)
-  grade.onclick=async()=>{
-    grade.disabled=true
-    try{
-      for(const b of boxes){
-        const {box,words,fields,target,m}=b
-        const ok=words.every((w,i)=>norm(w)===norm(fields[i].value))
-        if(target){
-          b.attempt ||= chunkAttempt(target)
-          await b.attempt(ok)
-        }
-        fields.forEach(f=>f.readOnly=true)
-        box.dataset.verdict=ok?'correct':'wrong'
-        box.querySelector('small').textContent=target?(ok?'정답':'오답 · 복습 등록'):'연결 연습 · 기록 제외'
-        if(!box.querySelector('p')){
-          box.insertAdjacentHTML('beforeend','<p>'+esc(excerpt(m))+'</p><small>'+esc(reviewMeaning(m))+'</small><button>단어 선택</button><div data-translation></div>')
-          box.querySelector('button').onclick=()=>editNote(m,null,true)
-          if(target)translationCheck(target,box.querySelector('[data-translation]'))
-        }
-      }
-      grade.textContent='다음'
-      grade.onclick=()=>{session.index++;showStudy()}
-    }catch{toast('저장 실패 · 다시 시도하세요.')}
-    finally{grade.disabled=false}
-  }
 }
