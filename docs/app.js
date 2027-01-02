@@ -2151,6 +2151,7 @@ function renderChunkQuiz(group, count, due, fav) {
   const whole = {id:'whole:'+line.id, line}
   paper.innerHTML = `
   <div class="row"><select id="studySpeed" aria-label="시험 배속">${[.5,.625,.75,.875,1,1.25].map(x=>'<option '+(x===studySpeed?'selected':'')+' value="'+x+'">'+x+'×</option>').join('')}</select><span>${q+1} / ${count}</span></div>
+  ${session?'<button id="answeredStudyList" disabled>푼 문제 목록 · 0</button>':''}
   <div id="chunkRows"></div>
   <div class="row chunkQuizTop"><button id="chunkQuizKo" aria-pressed="${chunkQuizTranslation}">해석 표시</button>${singleReview?'<button id="studyRamp" aria-pressed="false">자동 배속</button>':''}
   <span id="chunkProgress" role="status">0 / ${group.parts.length}줄 채점</span></div>
@@ -2198,6 +2199,7 @@ function renderChunkQuiz(group, count, due, fav) {
     const done = rows.filter(r=>r.graded).length
     $('chunkProgress').textContent = done+' / '+rows.length+'줄 채점'
     $('nextChunkSentence').disabled = !rows.every(r=>r.graded || r.unavailable)
+    updateStudyHistoryButton()
   }
   function setActive(row) {
     if(active===row&&recordingController)return
@@ -2366,6 +2368,7 @@ function renderChunkQuiz(group, count, due, fav) {
     window.scrollTo(0,0)
   })
   if($('previousChunkSentence'))click('previousChunkSentence',()=>showStudyHistory([...session.history.keys()].at(-1)))
+  if($('answeredStudyList')){click('answeredStudyList',showStudyHistoryList);updateStudyHistoryButton()}
   for (const row of rows) {
     const m=row.m
     const listenButton=button(row,'[data-row-listen]')
