@@ -30,6 +30,13 @@ const { chromium } = require('playwright'),
       }
     await p.goto('http://127.0.0.1:8174/')
     await wait('ready')
+    assert(await p.evaluate(()=>gradeNorm("I'll send you.") === gradeNorm("ill send you") &&
+      gradeNorm("I’ll send you!") === gradeNorm("ILL send you") &&
+      gradeNorm("well-known, right?") === gradeNorm("wellknown right") &&
+      gradeNorm("I'll send you") !== gradeNorm("I'll send me") &&
+      gradeNorm("I'll send you") !== gradeNorm("illsend you") &&
+      gradeNorm("?!") === '' &&
+      norm("I'll") !== norm("ill")))
     await p.screenshot({ path: '/tmp/loop-initial.png' })
     assert(await ev('allLines().length === 20 && allLines().every(l => chunksFor(l)?.length >= 1)'))
     assert(await ev('chunksFor(ten[3].lines[0]).length === 5'))
@@ -442,6 +449,13 @@ const { chromium } = require('playwright'),
     assert.equal(await p.locator(row(0)+' input.part').count(),3)
     await wait("document.querySelector('.activeChunkQuiz').dataset.chunkRow==='2'")
     assert.equal(await p.locator(row(2)+' input.part').count(),2)
+    // Apostrophes and other punctuation are not required in typed dictation.
+    await field(0,0).fill('ill')
+    await field(0,1).fill('send,')
+    await field(0,2).fill('you!')
+    await click(row(0)+' [data-row-submit]')
+    await wait(`document.querySelector('[data-chunk-row="0"]').dataset.verdict==='correct'`)
+    assert(await ev("state.stats['chunk:demo1:0:2'].lastResult===true"))
     await click('nav button:nth-child(3)')
     assert(await ev('!studySession'))
     await click('#reviewHome .studyTabs button:first-child')
@@ -496,6 +510,7 @@ const { chromium } = require('playwright'),
     assert(await e.evaluate(()=>studySpeed===1&&$('studySpeed').value==='1'&&$('studyRamp').getAttribute('aria-pressed')==='false'))
     await e.click('#studyRamp')
     assert(await e.evaluate(()=>studySpeed===.5&&$('studyRamp').getAttribute('aria-pressed')==='true'))
+    assert(await e.evaluate(()=>$('listen').previousElementSibling.id==='chunkVoice'&&$('listen').nextElementSibling.id==='nextChunkSentence'&&$('listen').offsetWidth>250))
     await e.click('#listen')
     await e.waitForFunction(()=>!sample.paused&&sample.duration>0)
     await e.evaluate(()=>sample.currentTime=sample.duration-.02)
