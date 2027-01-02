@@ -1,6 +1,9 @@
 'use strict'
 try {localStorage.removeItem('loop.study.session.v1')} catch {}
 const drawKey = 'loop.study.draw.v1'
+const studyTabKey = 'loop.study.tab.v1'
+let studyRandomTab=false
+try {studyRandomTab=localStorage.getItem(studyTabKey)==='random'} catch {}
 function drawPreferences(){
   try {
     const p=JSON.parse(localStorage.getItem(drawKey))
@@ -26,7 +29,11 @@ function examPanel(mode) {
   $('examHeading').hidden=mode==='run'
   $('examBack').hidden=mode==='home'
 }
-function studyHome(random=false) {
+function studyHome(random=studyRandomTab) {
+  if(random!==studyRandomTab){
+    studyRandomTab=random
+    try{localStorage.setItem(studyTabKey,random?'random':'pack')}catch{toast('시험 메뉴 선택을 저장하지 못했어요.')}
+  }
   cancelVoice();stopSample()
   studySession=null
   examPanel('home')
@@ -36,7 +43,7 @@ function studyHome(random=false) {
   el.innerHTML='<div class="studyTabs"><button id="byPack">문제별 시험</button><button id="byRandom">랜덤 시험</button></div>'+
     '<article id="studySummary"></article><div id="packRows"></div><button class="wideStudy" id="practicalList">실전 청취 · 내용 확인</button><button id="moreQuiz">보조 시험 · 구간 / 핵심 빈칸</button>'
   on('byPack',!random);on('byRandom',random)
-  click('byPack',()=>studyHome());click('byRandom',()=>studyHome(true))
+  click('byPack',()=>studyHome(false));click('byRandom',()=>studyHome(true))
   click('practicalList',practicalList)
   click('moreQuiz',()=>{examPanel('extra');$('gap').click()})
   const summary=$('studySummary')
@@ -202,7 +209,7 @@ function showStudyHistory(index){
   click('historyNext',()=>pos===keys.length-1?returnStudyCurrent():showStudyHistory(keys[pos+1]))
   window.scrollTo(0,0)
 }
-click('examBack',()=>{if(studySession?.review){go(1);reviewHome(0)}else studyHome(!!studySession?.random)})
+click('examBack',()=>{if(studySession?.review){go(1);reviewHome(0)}else studyHome(studySession?.random)})
 window.addEventListener('pageshow',e=>{if(e.persisted&&page===2&&studySession)studySession.review?go(1):studyHome(!!studySession.random)})
 function reviewCards(){
   const cards=new Map(chunkCards().map(m=>[chunkKey(m),m]))
