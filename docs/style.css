@@ -925,7 +925,7 @@ dialog {border-color:#345775}
 
 /* Wrong practice filters and retest preferences */
 #wrongPracticeFilters{margin:0 0 10px}
-#wrongPracticeFilters button{flex:1;white-space:nowrap}
+#wrongPracticeFilters button{flex:1;white-space:nowrap;min-width:0;font-size:12px;padding-inline:2px}
 .wrongTags{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}
 .wrongTags span{font-size:12px;font-weight:800;border-radius:6px;padding:4px 8px}
 .wrongTags .meaningTag{color:#d8baff;background:#34294a}

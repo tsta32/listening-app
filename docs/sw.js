@@ -1,4 +1,4 @@
-const key = 'loop-listening-v1-040'
+const key = 'loop-listening-v1-041'
 const assets = [
   './',
   'index.html',
