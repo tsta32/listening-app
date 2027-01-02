@@ -1697,7 +1697,7 @@ function askLoop(m,context=true,term='',note=null) {
     'AI 질문 · 이력',
     `<div style="overflow-wrap:anywhere"><p>${esc(promptSource)}</p><mark>${esc(term||excerpt(m))}</mark><textarea id="askText" maxlength="500" rows="3" placeholder="여기서 어떤 소리가 줄어들어?"></textarea><p class="info" id="askStatus">문장·선택 범위·질문을 메모리앱 서버를 통해 OpenAI에 전송해요. 최근 20건은 기기와 백업에 남아요.</p><button class="blue" id="sendQuestion">유료 질문 보내기</button><div id="askHistory">${history()}</div></div>`,
   )
-  if(term)$('askText').value='“'+term+'”의 사전적 뜻과 이 문맥의 의미, 쓰임을 간단히 정리해 줘.'
+  if(term)$('askText').value='“'+term+'”의 뜻을 첫 줄에 뜻: 형식으로 짧은 한국어 기본형으로 써 줘. 조사 물결표 구두점 없이 쓰고 다음 줄에 문맥과 쓰임을 설명해 줘.'
   click('sendQuestion', async () => {
     const input = $('askText'),
       button = $('sendQuestion'),
@@ -1744,7 +1744,7 @@ function askLoop(m,context=true,term='',note=null) {
       s.questions = [{ q: question, a, ...(!context?{selection:promptSource}:{}) }, ...(s.questions || [])].slice(0, 20)
       if(note){
         const copy=document.createElement('button')
-        copy.textContent='분석을 표현장 메모에 추가'
+        copy.textContent='분석을 어휘복습 메모에 추가'
         copy.onclick=async()=>{
           if(note.memo.length+a.length+2>4000)return toast('메모 길이 제한을 초과해요.')
           note.memo=(note.memo+'\n'+a).trim()

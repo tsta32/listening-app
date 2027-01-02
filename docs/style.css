@@ -897,3 +897,20 @@ dialog {border-color:#345775}
 .weaknessReport summary{cursor:pointer;padding:6px 0}
 .weaknessReport summary small{display:block;margin:4px 0 0 16px}
 .weaknessAnswer{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.6}
+
+#vocabTypes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
+.vocabOptions{display:flex;gap:6px;align-items:stretch;flex-wrap:wrap;margin-bottom:12px}
+.vocabOptions select,.vocabOptions button{flex:1;min-width:0;min-height:44px;font-size:13px;padding:8px}
+#vocabMissing button{margin-bottom:10px}
+.vocabCard{padding:14px!important}
+.vocabStatus{display:block;font-size:12px;font-weight:800;color:#8199ad}
+.vocabStatus[data-recall=yes],.vocabActions [data-recall=yes]{color:#c5fb70}
+.vocabStatus[data-recall=no],.vocabActions [data-recall=no]{color:#ff8267}
+.vocabFace{display:block;width:100%;min-height:88px;margin:5px 0 10px;background:#091b2d;color:#69e4df;font-size:23px;font-weight:800;overflow-wrap:anywhere;white-space:normal;text-align:center;padding:18px 9px;border:1px solid #2f5066}
+.vocabFace[aria-pressed=true]{color:#e4f2ff;background:#17334c}
+.vocabActions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-bottom:7px}
+.vocabActions button{font-weight:750;min-height:45px}
+.vocabCard>button:not(.vocabFace){width:100%;font-size:13px;min-height:40px}
+.vocabExplanation{margin-top:10px;border-top:1px solid #28445a;padding-top:8px;color:#9bb3ca;font-size:14px}
+.vocabExplanation summary{min-height:30px;cursor:pointer}
+.vocabExplanation p{font-size:14px;line-height:1.6}
