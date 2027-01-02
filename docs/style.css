@@ -928,6 +928,7 @@ dialog {border-color:#345775}
 #wrongPracticeFilters button{flex:1;white-space:nowrap;min-width:0;font-size:12px;padding-inline:2px}
 .wrongTags{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}
 .wrongTags span{font-size:12px;font-weight:800;border-radius:6px;padding:4px 8px}
+.wrongTags .wrongTag{color:#ffb0ad;background:#492d33}
 .wrongTags .meaningTag{color:#d8baff;background:#34294a}
 .wrongTags .soundTag{color:#ffe085;background:#42391e}
 .wrongTags .unclassifiedTag{color:#ffbf81;background:#493422}

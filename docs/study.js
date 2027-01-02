@@ -97,7 +97,7 @@ function showStudy(){
   if(s.index===s.ids.length){
     const review=s.review
     studySession=null
-    $('question').innerHTML='<h2>'+ (review?'오답 재시험':'시험')+' 종료</h2><button id="returnHome" class="blue wideStudy">'+(review?'오답 재시험 목록':'시험 목록')+'</button>'
+    $('question').innerHTML='<h2>'+ (review?'복습':'시험')+' 종료</h2><button id="returnHome" class="blue wideStudy">'+(review?'복습 목록':'시험 목록')+'</button>'
     click('returnHome',()=>{if(review){go(1);reviewHome(0)}else studyHome(s.random)})
     return
   }
@@ -151,16 +151,21 @@ window.addEventListener('pageshow',e=>{if(e.persisted&&page===2&&studySession)st
 function reviewCards(){
   const cards=new Map(chunkCards().map(m=>[chunkKey(m),m]))
   for(const m of state.marks)if(m.full===false&&!cards.has(chunkKey(m)))cards.set(chunkKey(m),m)
-  return [...cards.values()].filter(m=>graded(m)||state.marks.includes(m))
+  return [...cards.values()].filter(m=>graded(m)||state.marks.includes(m)||reviewCandidate(state.stats[m.id]))
 }
-function attemptLabel(ok){return ok?'정답 기록 완료':'오답 · 오답 목록 등록'}
+function reviewCandidate(s){return !!(s?.wrongActive||s?.translationBlocked||s?.pronunciationBlocked)}
+function reviewPool(){
+  const added=m=>{const s=state.stats[m.id];return s.reviewMarkedAt!=null&&s.wrongActive&&s.wrongAt>0?Math.min(s.reviewMarkedAt,s.wrongAt):s.reviewMarkedAt??s.wrongAt??0}
+  return reviewCards().filter(m=>reviewCandidate(state.stats[m.id])).sort((a,b)=>added(b)-added(a))
+}
+function attemptLabel(ok){return ok?'정답 기록 완료':'오답 · 복습리스트 등록'}
 function wrongCards(){
   return reviewCards().filter(m=>state.stats[m.id]?.wrongActive)
     .sort((a,b)=>(state.stats[b.id]?.wrongAt||0)-(state.stats[a.id]?.wrongAt||0))
 }
 async function changeWrong(m,task){
   const s=state.stats[m.id]
-  if(!s||task!=='dismiss-wrong'||!confirm('오답 목록에서 해제할까요? 표시한 취약점은 유지돼요.'))return
+  if(!s||task!=='dismiss-wrong'||!confirm('오답 표시를 해제할까요? 해석안됨·발음모름 표시가 있으면 복습리스트에 남아요.'))return
   const old=s.wrongActive;s.wrongActive=false
   try{await save();if(page===1&&wrongPracticeActive)review()}
   catch{s.wrongActive=old}
@@ -191,11 +196,11 @@ function wrongMatch(m,kind){
 }
 function unclassifiedWrong(m){return !wrongMatch(m,0)&&!wrongMatch(m,1)}
 function practiceWrongCards(kind){
-  return wrongCards().filter(m=>kind===2?!!state.stats[m.id]?.reviewExcluded:!state.stats[m.id]?.reviewExcluded&&wrongMatch(m,kind))
+  return reviewPool().filter(m=>kind===2?!!state.stats[m.id]?.reviewExcluded:!state.stats[m.id]?.reviewExcluded&&wrongMatch(m,kind))
     .sort((a,b)=>Number(unclassifiedWrong(b))-Number(unclassifiedWrong(a)))
 }
 function retestWrongCards(kind,order='newest'){
-  const cards=wrongCards().filter(m=>!state.stats[m.id]?.reviewExcluded&&wrongMatch(m,kind))
+  const cards=reviewPool().filter(m=>!state.stats[m.id]?.reviewExcluded&&wrongMatch(m,kind))
   return order==='oldest'?cards.reverse():order==='random'?shuffled(cards):cards
 }
 function saveWrongPracticeScope(kind){
@@ -339,7 +344,7 @@ function reviewHome(tab=3,kind=-1,chosenId){
   const host=$('reviewHome')
   wrongPracticeActive=tab===3;weaknessDetailMode=tab===3&&!!chosenId;wrongReason=weaknessDetailMode?kind:wrongPracticeScope
   $('manualReview').hidden=tab!==2&&tab!==3
-  host.innerHTML='<div class="studyTabs">'+['오답 연습','오답 재시험','어휘복습','오답대책실'].map((t,i)=>'<button class="'+([3,0,1,4][i]===tab?'on':'')+'">'+t+'</button>').join('')+'</div><div id="reviewBody"></div>'
+  host.innerHTML='<div class="studyTabs">'+['복습리스트','복습','어휘복습','오답대책실'].map((t,i)=>'<button class="'+([3,0,1,4][i]===tab?'on':'')+'">'+t+'</button>').join('')+'</div><div id="reviewBody"></div>'
   ;[...host.firstChild.children].forEach((b,i)=>b.onclick=()=>reviewHome([3,0,1,4][i]))
   if(tab===3){
     reviewHidden=false;reviewTranslation=true
@@ -351,8 +356,8 @@ function reviewHome(tab=3,kind=-1,chosenId){
   if(tab===1)return notebook()
   const body=$('reviewBody')
   if(tab===4){renderWeaknessRoom(body);return}
-  const excluded=wrongCards().filter(m=>state.stats[m.id]?.reviewExcluded)
-  body.innerHTML='<article class="dueCard"><div class="wrongRetestOptions"><label for="wrongRetestScope">출제 범위</label><select id="wrongRetestScope">'+wrongScopes.map(([v,t])=>'<option value="'+v+'">'+t+'</option>').join('')+'</select><label for="wrongRetestOrder">출제 순서</label><select id="wrongRetestOrder">'+wrongOrders.map(([v,t])=>'<option value="'+v+'">'+t+'</option>').join('')+'</select></div><small>오답 재시험 대상</small><h2 id="wrongRetestCount"></h2><button id="dueStart" class="blue wideStudy">오답 재시험 시작</button></article>'
+  const excluded=reviewPool().filter(m=>state.stats[m.id]?.reviewExcluded)
+  body.innerHTML='<article class="dueCard"><div class="wrongRetestOptions"><label for="wrongRetestScope">출제 범위</label><select id="wrongRetestScope">'+wrongScopes.map(([v,t])=>'<option value="'+v+'">'+t+'</option>').join('')+'</select><label for="wrongRetestOrder">출제 순서</label><select id="wrongRetestOrder">'+wrongOrders.map(([v,t])=>'<option value="'+v+'">'+t+'</option>').join('')+'</select></div><small>복습 대상</small><h2 id="wrongRetestCount"></h2><button id="dueStart" class="blue wideStudy">복습 시작</button></article>'
   $('wrongRetestScope').value=String(wrongRetestScope);$('wrongRetestOrder').value=wrongRetestOrder
   function updateRetest(){
     const count=retestWrongCards(wrongRetestScope).length
@@ -437,6 +442,8 @@ function markControls(m,box,wordsHost,classes=[]){
       if(!s[flag])s[flag]=true
       else{render();return}
     }
+    if(!reviewCandidate(before)&&reviewCandidate(s))s.reviewMarkedAt=Date.now()
+    if(!s.translationBlocked&&!s.pronunciationBlocked)delete s.reviewMarkedAt
     busy=true;render()
     let saved=false
     try{await save();saved=true}catch{state.stats[m.id]=before;mode=oldMode}
