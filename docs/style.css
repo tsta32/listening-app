@@ -922,3 +922,16 @@ dialog {border-color:#345775}
 #chunkBottomActions{margin-top:10px}
 #paper .chunkBottomControl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 #paper .chunkBottomControl button{width:100%;min-width:0;min-height:58px;padding:12px 8px;font-size:18px;font-weight:800;white-space:normal}
+
+/* Wrong practice filters and retest preferences */
+#wrongPracticeFilters{margin:0 0 10px}
+#wrongPracticeFilters button{flex:1;white-space:nowrap}
+.wrongTags{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}
+.wrongTags span{font-size:12px;font-weight:800;border-radius:6px;padding:4px 8px}
+.wrongTags .meaningTag{color:#d8baff;background:#34294a}
+.wrongTags .soundTag{color:#ffe085;background:#42391e}
+.wrongTags .unclassifiedTag{color:#ffbf81;background:#493422}
+.wrongListEntry.unclassifiedWrong{border-color:#efad70}
+.wrongRetestOptions{display:grid;gap:8px;text-align:left;margin-bottom:20px}
+.wrongRetestOptions label{font-weight:800;margin-top:6px}
+.wrongRetestOptions select{width:100%}

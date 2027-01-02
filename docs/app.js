@@ -1170,6 +1170,19 @@ function playReview() {
 function reviewList() {
   const list=$('list')
   list.replaceChildren()
+  const filters=$('wrongPracticeFilters')
+  filters.hidden=!wrongPracticeActive||weaknessDetailMode
+  if(!filters.hidden){
+    const cards=wrongCards()
+    filters.replaceChildren(...wrongScopes.map(([kind,title])=>{
+      const b=document.createElement('button')
+      b.dataset.wrongKind=kind
+      b.textContent=title+' '+cards.filter(m=>wrongMatch(m,kind)).length
+      b.classList.toggle('on',kind===wrongReason);b.setAttribute('aria-pressed',String(kind===wrongReason))
+      b.onclick=()=>{wrongReason=kind;saveWrongPracticeScope(kind);review(true)}
+      return b
+    }))
+  }
   if(!reviewItems.length){list.innerHTML='<p>이 목록은 비어 있어요.</p>';return}
   reviewItems.forEach((m,i)=>{
     const b=document.createElement('button')
@@ -1184,7 +1197,16 @@ function reviewList() {
     action.className='reviewExcludeBtn'
     action.textContent=stats.reviewExcluded?'복습에 다시 포함':'복습에서 제외'
     action.onclick=()=>toggleReviewExcluded(m,true)
-    item.append(b);if(stats.wrongActive)item.append(action);list.append(item)
+    item.append(b)
+    if(stats.wrongActive){
+      const tags=document.createElement('div');tags.className='wrongTags'
+      for(const [kind,title] of [[0,'해석안됨'],[1,'발음모름']]){
+        if(wrongMatch(m,kind)){const tag=document.createElement('span');tag.className=kind===0?'meaningTag':'soundTag';tag.textContent=title;tags.append(tag)}
+      }
+      if(unclassifiedWrong(m)){item.classList.add('unclassifiedWrong');const tag=document.createElement('span');tag.className='unclassifiedTag';tag.textContent='미분류 · 확인 필요';tags.append(tag)}
+      item.append(tags,action)
+    }
+    list.append(item)
   })
 }
 function togglePicker(open) {
@@ -1192,14 +1214,24 @@ function togglePicker(open) {
   $('checkList').setAttribute('aria-expanded',String(open))
   if (open) reviewList()
 }
+function updateReviewHeading(m){
+  $('checkList').textContent = (wrongPracticeActive?(['해석안됨','발음모름'][wrongReason]||'오답 목록')+' · ':'저장 구간 · ') + (m ? reviewItems.indexOf(m)+1 : 0) + '/' + reviewItems.length
+  $('reviewCategory').textContent = wrongPracticeActive?(['직역 집중 연습','청취 집중 연습'][wrongReason]||'오답 집중 연습'):'저장 구간'
+ }
+function syncWrongPracticeAfterMark(){
+  if(!wrongPracticeActive||weaknessDetailMode)return
+  const items=practiceWrongCards(wrongReason),i=items.findIndex(m=>m.id===currentMark?.id)
+  if(i<0){review(!$('reviewPicker').hidden);return}
+  items[i]=currentMark;reviewItems=items;updateReviewHeading(currentMark)
+  if(!$('reviewPicker').hidden)reviewList()
+}
 async function selectReview(m, autoplay = false) {
   stopReview()
   stopSample()
   currentMark = m
   const version = reviewVersion
   $('reviewControls').hidden = $('reviewScript').hidden = !m
-  $('checkList').textContent = (wrongPracticeActive?(['해석안됨','발음모름'][wrongReason]||'오답 목록')+' · ':'저장 구간 · ') + (m ? reviewItems.indexOf(m)+1 : 0) + '/' + reviewItems.length
-  $('reviewCategory').textContent = wrongPracticeActive?(['직역 집중 연습','청취 집중 연습'][wrongReason]||'오답 집중 연습'):'저장 구간'
+  updateReviewHeading(m)
   const exclusion=$('reviewExclude')
   exclusion.hidden=!m||!wrongPracticeActive||!state.stats[m.id]?.wrongActive
   exclusion.textContent=m&&state.stats[m.id]?.reviewExcluded?'복습에 다시 포함':'복습에서 제외'
@@ -1254,10 +1286,10 @@ async function selectReview(m, autoplay = false) {
   }
 }
 function review(keepPicker=false) {
-  reviewItems = wrongPracticeActive?weaknessCards(wrongReason,wrongReason>=0&&weaknessExclude):state.marks.filter(m => [
+  reviewItems = wrongPracticeActive?(weaknessDetailMode?weaknessCards(wrongReason,wrongReason>=0&&weaknessExclude):practiceWrongCards(wrongReason)):state.marks.filter(m => [
     m.full == null, m.full === true, state.stars.includes(m.id), m.full === false
   ][reviewType])
-  selectReview(reviewItems.includes(currentMark) ? currentMark : reviewItems[0])
+  selectReview(reviewItems.find(m=>m.id===currentMark?.id) || reviewItems[0])
   if(keepPicker)togglePicker(true)
 }
 click('checkList', () => togglePicker($('reviewPicker').hidden))
@@ -1831,7 +1863,7 @@ function recordAnswer(m,ok,time){
   const s=state.stats[m.id]??={}
   if(!s.tested)s.firstOK=ok
   s.tested=true;s.lastResult=ok
-  if(!ok){s.wrongActive=true;s.wrongAt=time}
+  if(!ok){if(!s.wrongActive||!Number.isSafeInteger(s.wrongAt))s.wrongAt=time;s.wrongActive=true}
   return save()
 }
 // Stable line IDs also cover previously saved packs without a blank field.
