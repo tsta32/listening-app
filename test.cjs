@@ -50,7 +50,7 @@ const { chromium } = require('playwright'),
       const corrected=chunksFor(old)
       const custom=structuredClone(old);custom.chunks[0][1]='내가 작성한 뜻'
       const all=[...demos.flatMap(p=>p.lines),...ten.flatMap(p=>p.lines),...workLessons.flatMap(p=>p.lines)]
-      const m={pid:ten[9].id,lid:line.id,start:parts.slice(0,3).reduce((n,[en])=>n+en.split(' ').length,0)}
+      const m={line,pid:ten[9].id,lid:line.id,start:parts.slice(0,3).reduce((n,[en])=>n+en.split(' ').length,0)}
       m.end=m.start+3
       return all.length===56 && all.every(l=>validChunks(l.en,chunksFor(l))) &&
         [...builtInChunks].every(([en,p])=>validChunks(en,p)) &&
